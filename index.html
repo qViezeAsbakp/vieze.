@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vieze · Control por gestos</title>
+  <meta name="theme-color" content="#0f1218">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Vieze">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <h1>Vieze <span>control con la mano</span></h1>
+    <div class="top-right">
+      <button class="btn small" id="installBtn" hidden>📲 Instalar app</button>
+      <div class="status" id="status" data-state="idle">Cámara apagada</div>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="camera-panel">
+      <div class="camera" id="camera">
+        <video id="video" playsinline muted></video>
+        <canvas id="overlay"></canvas>
+
+        <div class="camera-msg" id="cameraMsg">
+          <p class="msg-title" id="msgTitle">Necesitamos tu cámara</p>
+          <p class="msg-body" id="msgBody">La app usa la cámara solo para ver tu mano. El video se procesa en tu dispositivo y no se envía a ningún lado.</p>
+          <button class="btn primary" id="startBtn">Permitir cámara y empezar</button>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button class="btn" id="stopBtn" hidden>Apagar cámara</button>
+        <label class="slider">Sensibilidad
+          <input type="range" id="sensitivity" min="0.5" max="2" step="0.1" value="1">
+          <output id="sensVal">1.0</output>
+        </label>
+      </div>
+
+      <div class="gesture-flash" id="flash" aria-live="polite"></div>
+
+      <details class="help" id="help" open>
+        <summary>Gestos disponibles</summary>
+        <ul class="gesture-list">
+          <li><b>⬆️ Arriba</b> desliza la mano hacia arriba <kbd>↑</kbd></li>
+          <li><b>⬇️ Abajo</b> desliza la mano hacia abajo <kbd>↓</kbd></li>
+          <li><b>⬅️ Izquierda</b> desliza la mano a la izquierda <kbd>←</kbd></li>
+          <li><b>➡️ Derecha</b> desliza la mano a la derecha <kbd>→</kbd></li>
+          <li><b>🫸 Adelante</b> empuja la mano hacia la cámara: abrir <kbd>Enter</kbd></li>
+          <li><b>🔙 Atrás</b> echa la mano hacia atrás: volver <kbd>Esc</kbd></li>
+          <li><b>✊ Puño</b> cierra el puño un momento: marcar favorito <kbd>Espacio</kbd></li>
+        </ul>
+        <p class="tip">Consejo: mano abierta, a medio metro de la cámara, con buena luz. Haz movimientos rápidos y cortos, y luego deja la mano quieta un instante.</p>
+      </details>
+    </section>
+
+    <section class="stage">
+      <div class="grid" id="grid" role="grid" aria-label="Menú controlado por gestos"></div>
+
+      <div class="detail" id="detail" hidden>
+        <div class="detail-card">
+          <div class="detail-icon" id="detailIcon"></div>
+          <h2 id="detailTitle"></h2>
+          <p id="detailText"></p>
+          <p class="detail-hint">⬅️ ➡️ cambiar · ✊ favorito · 🔙 echa la mano atrás para volver</p>
+        </div>
+      </div>
+
+      <div class="log">
+        <h3>Historial</h3>
+        <ol id="log"></ol>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
