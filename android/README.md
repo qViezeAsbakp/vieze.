@@ -10,7 +10,11 @@ apps (lector de manga, Reels, TikTok…) con gestos de la mano.
 | ⬅️ ➡️ Mano a un lado | deslizar a un lado (pasar página) |
 | 🔙 Echar la mano hacia atrás | botón **Atrás** |
 | 🫸 Empujar hacia la cámara | tocar el centro (pausar video) |
-| ✊ Puño ~1 s | pausar / reanudar los gestos |
+| ✊ Puño ~0,5 s | pausar / reanudar los gestos |
+
+En **✏️ Cambiar gestos y grabar mis poses** puedes elegir qué hace cada gesto
+(deslizar, Atrás, Inicio, volumen, música, doble toque, captura…) y grabar
+poses propias (✌️, 👍, ☝️, 🤟…). Todo se guarda en el celular, sin reinstalar.
 
 ## Instalar
 
@@ -34,6 +38,9 @@ cd android
 ```
 
 - `GestureService.kt`: servicio en primer plano con la cámara (CameraX) y MediaPipe.
-- `GestureDetector.kt`: reconoce los gestos (misma lógica que la versión web).
+- `GestureDetector.kt`, `Hand.kt`: reconocen movimientos y poses de la mano.
+- `GestureConfig.kt`: acciones disponibles y gestos guardados.
+- `GesturesActivity.kt`, `RecordPoseActivity.kt`: editor de gestos y grabación de poses.
+- `HandTracker.kt`: cámara + MediaPipe.
 - `ControlAccessibilityService.kt`: hace los deslizamientos y "Atrás" en otras apps.
 - `MainActivity.kt`: pantalla de permisos y ajustes.

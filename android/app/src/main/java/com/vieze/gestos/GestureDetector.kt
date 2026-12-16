@@ -3,17 +3,13 @@ package com.vieze.gestos
 import kotlin.math.abs
 import kotlin.math.hypot
 
-/** Punto normalizado (0..1) de la mano. */
-data class P(val x: Float, val y: Float)
-
-enum class Gesture(val label: String) {
-    ARRIBA("⬆️ Arriba"), ABAJO("⬇️ Abajo"), IZQUIERDA("⬅️ Izquierda"), DERECHA("➡️ Derecha"),
-    ADELANTE("🫸 Adelante"), ATRAS("🔙 Atrás"), PUNO("✊ Puño")
-}
-
 /**
  * Reconoce gestos a partir de los 21 puntos de la mano (imagen ya en espejo).
- * Misma lógica que la versión web (gestures.js).
+ *
+ * Devuelve un id de gesto:
+ *   movimientos (con la mano abierta): "mov:arriba", "mov:abajo", "mov:izquierda",
+ *                                      "mov:derecha", "mov:adelante", "mov:atras"
+ *   poses (mantener quieta un momento): "pose:puno" o "pose:<dedos>" (p. ej. "pose:01100")
  */
 class GestureDetector(sensitivity: Float = 1f) {
     private data class Sample(val t: Long, val x: Float, val y: Float, val size: Float)
@@ -21,58 +17,72 @@ class GestureDetector(sensitivity: Float = 1f) {
     var sensitivity: Float = sensitivity
         set(v) { field = v.coerceIn(0.5f, 2f) }
 
+    /** Patrones de dedos de las poses personalizadas que se deben reconocer. */
+    @Volatile var customPoses: Set<String> = emptySet()
+
     private val history = ArrayDeque<Sample>()
     private var cooldownUntil = 0L
     private var armed = true
-    private var fistSince: Long? = null
-    private var fistFired = false
+    private var poseId: String? = null
+    private var poseSince = 0L
+    private var poseFired = false
 
     fun lost() {
-        history.clear(); fistSince = null; fistFired = false; armed = true
+        history.clear(); armed = true
+        poseId = null; poseFired = false
     }
 
-    private fun d(a: P, b: P) = hypot(a.x - b.x, a.y - b.y)
-
-    private fun isFist(lm: List<P>): Boolean {
-        val w = lm[0]
-        return listOf(8 to 6, 12 to 10, 16 to 14, 20 to 18).all { (tip, pip) -> d(lm[tip], w) < d(lm[pip], w) }
-    }
-
-    fun update(lm: List<P>, t: Long): Gesture? {
+    fun update(lm: List<P>, t: Long): String? {
         if (lm.size < 21) { lost(); return null }
+        val f = Hand.fingers(lm)
 
-        if (isFist(lm)) {
-            if (fistSince == null) fistSince = t
-            if (!fistFired && t - fistSince!! >= FIST_HOLD_MS && t >= cooldownUntil) {
-                fistFired = true
-                return fire(Gesture.PUNO, t)
-            }
+        // ---- Poses ----
+        val pose = when {
+            f in customPoses -> "pose:$f"
+            Hand.isFist(f) -> "pose:puno"
+            else -> null
+        }
+        if (pose != null) {
+            if (pose != poseId) { poseId = pose; poseSince = t; poseFired = false }
             history.clear()
+            if (!poseFired && t - poseSince >= POSE_HOLD_MS && t >= cooldownUntil) {
+                poseFired = true
+                cooldownUntil = t + POSE_COOLDOWN_MS
+                armed = true
+                return pose
+            }
             return null
         }
-        fistSince = null; fistFired = false
+        // Tolerar un cuadro dudoso sin perder la pose que se está manteniendo.
+        if (poseId != null && Hand.UNKNOWN in f && t - poseSince < POSE_HOLD_MS * 3) return null
+        poseId = null; poseFired = false
+
+        // ---- Movimientos: solo con la mano abierta ----
+        if (!Hand.isOpenish(f)) { history.clear(); return null }
 
         val idx = intArrayOf(0, 5, 9, 13, 17)
         val cx = idx.map { lm[it].x }.average().toFloat()
         val cy = idx.map { lm[it].y }.average().toFloat()
-        val size = (d(lm[0], lm[9]) + d(lm[5], lm[17])) / 2f
+        val size = (Hand.d(lm[0], lm[9]) + Hand.d(lm[5], lm[17])) / 2f
         val s = Sample(t, cx, cy, size)
 
         if (t < cooldownUntil) return null
         history.addLast(s)
         while (history.isNotEmpty() && t - history.first().t > WINDOW_MS) history.removeFirst()
 
-        val swipe = 0.17f / sensitivity
-        val depthUp = 1f + 0.32f / sensitivity
+        val swipe = 0.13f / sensitivity
+        val depthUp = 1f + 0.28f / sensitivity
         val depthDown = 1f / depthUp
 
+        // Tras un movimiento, esperar a que la mano se frene (evita que el
+        // regreso de la mano dispare el gesto contrario).
         if (!armed) {
             val recent = history.filter { t - it.t <= STILL_MS }
-            if (recent.size >= 3 && recent.last().t - recent.first().t >= STILL_MS * 0.7) {
-                val f = recent.first(); val l = recent.last()
-                val move = hypot(l.x - f.x, l.y - f.y)
-                val r = l.size / f.size
-                if (move < swipe * 0.25f && r in 0.92f..1.08f) {
+            if (recent.size >= 2 && recent.last().t - recent.first().t >= STILL_MS * 0.6) {
+                val a = recent.first(); val b = recent.last()
+                val move = hypot(b.x - a.x, b.y - a.y)
+                val r = b.size / a.size
+                if (move < swipe * 0.4f && r in 0.88f..1.12f) {
                     armed = true; history.clear(); history.addLast(s)
                 }
             }
@@ -87,27 +97,28 @@ class GestureDetector(sensitivity: Float = 1f) {
         val planar = hypot(dx, dy)
         val ratio = s.size / first.size
 
-        if (ratio >= depthUp && planar < swipe * 1.1f) return fire(Gesture.ADELANTE, t)
-        if (ratio <= depthDown && planar < swipe * 1.1f) return fire(Gesture.ATRAS, t)
+        if (ratio >= depthUp && planar < swipe * 1.2f) return fire("mov:adelante", t)
+        if (ratio <= depthDown && planar < swipe * 1.2f) return fire("mov:atras", t)
         if (maxOf(adx, ady) >= swipe) {
-            if (adx >= ady * 1.4f) return fire(if (dx > 0) Gesture.DERECHA else Gesture.IZQUIERDA, t)
-            if (ady >= adx * 1.4f) return fire(if (dy > 0) Gesture.ABAJO else Gesture.ARRIBA, t)
+            if (adx >= ady * 1.3f) return fire(if (dx > 0) "mov:derecha" else "mov:izquierda", t)
+            if (ady >= adx * 1.3f) return fire(if (dy > 0) "mov:abajo" else "mov:arriba", t)
         }
         return null
     }
 
-    private fun fire(g: Gesture, t: Long): Gesture {
+    private fun fire(id: String, t: Long): String {
         cooldownUntil = t + COOLDOWN_MS
         history.clear()
-        armed = g == Gesture.PUNO
-        return g
+        armed = false
+        return id
     }
 
     companion object {
-        const val WINDOW_MS = 380L
-        const val MIN_SPAN_MS = 90L
-        const val COOLDOWN_MS = 650L
-        const val STILL_MS = 140L
-        const val FIST_HOLD_MS = 650L
+        const val WINDOW_MS = 300L
+        const val MIN_SPAN_MS = 60L
+        const val COOLDOWN_MS = 300L
+        const val STILL_MS = 90L
+        const val POSE_HOLD_MS = 450L
+        const val POSE_COOLDOWN_MS = 500L
     }
 }

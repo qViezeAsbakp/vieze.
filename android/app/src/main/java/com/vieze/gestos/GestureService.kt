@@ -10,58 +10,48 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.graphics.Bitmap
-import android.graphics.Matrix
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
-import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.util.Log
-import android.util.Size
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.ImageAnalysis
-import androidx.camera.core.ImageProxy
-import androidx.camera.core.resolutionselector.ResolutionSelector
-import androidx.camera.core.resolutionselector.ResolutionStrategy
-import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
-import com.google.mediapipe.framework.image.BitmapImageBuilder
-import com.google.mediapipe.tasks.core.BaseOptions
-import com.google.mediapipe.tasks.core.Delegate
-import com.google.mediapipe.tasks.vision.core.RunningMode
-import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
-import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 
 /**
  * Servicio en primer plano: mantiene la cámara frontal encendida aunque estés
- * en otra app, detecta la mano y manda las acciones al servicio de accesibilidad.
+ * en otra app, detecta los gestos y ejecuta la acción que elegiste para cada uno.
  */
 class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceChangeListener {
 
     private lateinit var prefs: SharedPreferences
-    private lateinit var executor: ExecutorService
     private val main = Handler(Looper.getMainLooper())
-    private var landmarker: HandLandmarker? = null
-    private var cameraProvider: ProcessCameraProvider? = null
+    private var tracker: HandTracker? = null
     private val detector = GestureDetector()
+    @Volatile private var actions: Map<String, Action> = emptyMap()
+    private var names: Map<String, String> = emptyMap()
     private var lastHandSeen = 0L
     private var handVisible = false
+    private val power by lazy { getSystemService(Context.POWER_SERVICE) as PowerManager }
 
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs.get(this)
         prefs.registerOnSharedPreferenceChangeListener(this)
-        detector.sensitivity = Prefs.sensitivity(prefs)
-        executor = Executors.newSingleThreadExecutor()
+        loadConfig()
         createChannel()
+    }
+
+    private fun loadConfig() {
+        detector.sensitivity = Prefs.sensitivity(prefs)
+        actions = GestureConfig.actions(prefs)
+        val poses = GestureConfig.poses(prefs)
+        detector.customPoses = poses.map { it.fingers }.toSet()
+        names = GestureConfig.MOVEMENTS.toMap() + poses.associate { "pose:${it.fingers}" to it.name }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -88,99 +78,17 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
             paused = false
             lastError = null
             notifyState()
-            executor.execute { setupLandmarker() }
-            startCamera()
+            tracker = HandTracker(
+                this, this,
+                shouldProcess = { power.isInteractive }, // pantalla apagada: no hacer nada
+                onError = { msg -> main.post { lastError = msg; stopSelf() } },
+                onHand = { hand, t -> onHand(hand, t) },
+            ).also { it.start() }
         }
         return START_STICKY
     }
 
-    private fun setupLandmarker() {
-        fun build(delegate: Delegate): HandLandmarker {
-            val base = BaseOptions.builder()
-                .setModelAssetPath("hand_landmarker.task")
-                .setDelegate(delegate)
-                .build()
-            val opts = HandLandmarker.HandLandmarkerOptions.builder()
-                .setBaseOptions(base)
-                .setNumHands(1)
-                .setMinHandDetectionConfidence(0.6f)
-                .setMinHandPresenceConfidence(0.6f)
-                .setMinTrackingConfidence(0.5f)
-                .setRunningMode(RunningMode.LIVE_STREAM)
-                .setResultListener { result, _ -> onResult(result) }
-                .setErrorListener { e -> Log.e(TAG, "MediaPipe", e) }
-                .build()
-            return HandLandmarker.createFromOptions(this, opts)
-        }
-        landmarker = try { build(Delegate.GPU) } catch (e: Throwable) {
-            Log.w(TAG, "GPU no disponible, usando CPU", e)
-            try { build(Delegate.CPU) } catch (e2: Throwable) {
-                Log.e(TAG, "No se pudo cargar el detector", e2)
-                main.post {
-                    lastError = "No se pudo cargar el detector de manos."
-                    stopSelf()
-                }
-                null
-            }
-        }
-    }
-
-    private fun startCamera() {
-        val future = ProcessCameraProvider.getInstance(this)
-        future.addListener({
-            try {
-                val provider = future.get()
-                cameraProvider = provider
-                val analysis = ImageAnalysis.Builder()
-                    .setResolutionSelector(
-                        ResolutionSelector.Builder()
-                            .setResolutionStrategy(
-                                ResolutionStrategy(Size(640, 480), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)
-                            ).build()
-                    )
-                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                    .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
-                    .build()
-                analysis.setAnalyzer(executor) { analyze(it) }
-                val selector = if (provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA))
-                    CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
-                provider.unbindAll()
-                provider.bindToLifecycle(this, selector, analysis)
-            } catch (e: Exception) {
-                Log.e(TAG, "Error de cámara", e)
-                lastError = "No se pudo abrir la cámara. ¿La está usando otra app?"
-                stopSelf()
-            }
-        }, ContextCompat.getMainExecutor(this))
-    }
-
-    private val power by lazy { getSystemService(Context.POWER_SERVICE) as PowerManager }
-    private var lastTs = 0L
-
-    private fun analyze(image: ImageProxy) {
-        image.use { img ->
-            val lm = landmarker ?: return
-            if (!power.isInteractive) return // pantalla apagada: no hacer nada
-            val bmp = img.toBitmap()
-            val m = Matrix().apply {
-                postRotate(img.imageInfo.rotationDegrees.toFloat())
-                postScale(-1f, 1f) // espejo: tu derecha = derecha en la imagen
-            }
-            val upright = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
-            var ts = SystemClock.uptimeMillis()
-            if (ts <= lastTs) ts = lastTs + 1
-            lastTs = ts
-            try {
-                lm.detectAsync(BitmapImageBuilder(upright).build(), ts)
-            } catch (e: Exception) {
-                Log.w(TAG, "detectAsync", e)
-            }
-        }
-    }
-
-    private fun onResult(result: HandLandmarkerResult) {
-        val now = SystemClock.uptimeMillis()
-        val hand = result.landmarks().firstOrNull()
+    private fun onHand(hand: List<P>?, now: Long) {
         if (hand == null) {
             detector.lost()
             if (handVisible && now - lastHandSeen > 400) { handVisible = false; main.post { notifyState() } }
@@ -188,21 +96,22 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
         }
         lastHandSeen = now
         if (!handVisible) { handVisible = true; main.post { notifyState() } }
-        val pts = hand.map { P(it.x(), it.y()) }
-        val g = detector.update(pts, now) ?: return
-        main.post { handle(g) }
+        val id = detector.update(hand, now) ?: return
+        main.post { handle(id) }
     }
 
-    private fun handle(g: Gesture) {
-        if (g == Gesture.PUNO) {
+    private fun handle(id: String) {
+        val action = actions[id] ?: Action.NONE
+        val name = names[id] ?: id
+        if (action == Action.TOGGLE_PAUSE) {
             setPaused(!paused)
             vibrate(if (paused) 2 else 1)
             return
         }
-        if (paused) return
+        if (paused || action == Action.NONE) return
         val acc = ControlAccessibilityService.instance
-        val ok = acc?.perform(g, Prefs.invert(prefs)) ?: false
-        lastGesture = if (ok) g.label else "${g.label} (activa la accesibilidad)"
+        val ok = acc?.perform(action) ?: false
+        lastGesture = if (ok) "$name → ${action.label}" else "$name (activa la accesibilidad)"
         if (ok) vibrate(1)
         notifyState()
     }
@@ -210,14 +119,14 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
     private fun setPaused(p: Boolean) {
         paused = p
         detector.lost()
-        lastGesture = if (p) "✊ En pausa" else "✊ Reanudado"
+        lastGesture = if (p) "⏸ En pausa" else "▶️ Reanudado"
         notifyState()
     }
 
     private fun vibrate(times: Int) {
         if (!Prefs.vibrate(prefs)) return
         val v = getSystemService(Vibrator::class.java) ?: return
-        val effect = if (times == 1) VibrationEffect.createOneShot(30, VibrationEffect.DEFAULT_AMPLITUDE)
+        val effect = if (times == 1) VibrationEffect.createOneShot(25, VibrationEffect.DEFAULT_AMPLITUDE)
         else VibrationEffect.createWaveform(longArrayOf(0, 30, 80, 30), -1)
         v.vibrate(effect)
     }
@@ -241,7 +150,7 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
         val title = when {
-            paused -> "En pausa · cierra el puño para seguir"
+            paused -> "En pausa"
             !ControlAccessibilityService.isActive -> "Falta activar la accesibilidad"
             handVisible -> "Mano detectada ✋"
             else -> "Gestos activos · muestra tu mano"
@@ -249,7 +158,7 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notif)
             .setContentTitle(title)
-            .setContentText(lastGesture ?: "Arriba/abajo: deslizar · Mano atrás: volver · Puño: pausa")
+            .setContentText(lastGesture ?: "Toca para cambiar tus gestos")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
@@ -268,18 +177,14 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
         listeners.forEach { it() }
     }
 
-    override fun onSharedPreferenceChanged(p: SharedPreferences, key: String?) {
-        detector.sensitivity = Prefs.sensitivity(p)
-    }
+    override fun onSharedPreferenceChanged(p: SharedPreferences, key: String?) = loadConfig()
 
     override fun onDestroy() {
         running = false
         paused = false
         handVisible = false
         prefs.unregisterOnSharedPreferenceChangeListener(this)
-        cameraProvider?.unbindAll()
-        executor.execute { landmarker?.close(); landmarker = null }
-        executor.shutdown()
+        tracker?.stop(); tracker = null
         listeners.forEach { it() }
         super.onDestroy()
     }

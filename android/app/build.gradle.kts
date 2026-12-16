@@ -11,8 +11,8 @@ android {
         applicationId = "com.vieze.gestos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
         // Solo celulares modernos (64 bits): casi todos los Android de los últimos años.
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -38,6 +38,8 @@ dependencies {
     implementation("androidx.camera:camera-core:1.4.2")
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")
+    implementation("androidx.camera:camera-view:1.4.2")
+    implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("com.google.mediapipe:tasks-vision:0.10.26.1")
 }
 

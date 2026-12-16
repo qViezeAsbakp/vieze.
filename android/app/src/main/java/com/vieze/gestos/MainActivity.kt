@@ -121,20 +121,22 @@ class MainActivity : Activity() {
         add(cardView(
             text("Gestos", 17f, bold = true),
             text(
-                "⬆️  Mano hacia arriba → siguiente reel / bajar en el manga\n" +
-                "⬇️  Mano hacia abajo → reel anterior / subir\n" +
-                "⬅️ ➡️  Mano a un lado → pasar página (lectores horizontales)\n" +
-                "🔙  Echa la mano hacia atrás → botón Atrás\n" +
-                "🫸  Empuja la mano hacia la cámara → tocar el centro (pausar video)\n" +
-                "✊  Cierra el puño 1 segundo → pausar / reanudar los gestos",
+                "⬆️ ⬇️  Mano arriba / abajo → deslizar (siguiente / anterior)\n" +
+                "⬅️ ➡️  Mano a un lado → pasar página\n" +
+                "🔙  Echa la mano hacia atrás → Atrás\n" +
+                "✊  Puño medio segundo → pausar / reanudar\n" +
+                "✌️  ¡Y tus propias poses!",
                 15f
             ),
-            text("Consejo: apoya el celular frente a ti, con la mano a unos 30–50 cm y buena luz. Movimientos rápidos y cortos; luego deja la mano quieta un instante.", 13f, muted)
+            button("✏️  Cambiar gestos y grabar mis poses", primary = true) {
+                startActivity(Intent(this, GesturesActivity::class.java))
+            },
+            text("Consejo: celular frente a ti, mano a 30–50 cm y buena luz. Movimientos cortos y rápidos con la mano abierta.", 13f, muted)
         ))
 
         // Ajustes
         val sensLabel = text("", 15f)
-        fun setSensLabel(v: Float) { sensLabel.text = "Sensibilidad: %.1f".format(v) }
+        fun setSensLabel(v: Float) { sensLabel.text = "Sensibilidad: %.1f (más alto = movimientos más cortos)".format(v) }
         setSensLabel(Prefs.sensitivity(prefs))
         val seek = SeekBar(this).apply {
             max = 15
@@ -149,16 +151,12 @@ class MainActivity : Activity() {
                 override fun onStopTrackingTouch(s: SeekBar?) {}
             })
         }
-        fun switch(label: String, key: String, def: Boolean) = Switch(this).apply {
-            text = label; textSize = 15f; setTextColor(Color.WHITE)
-            isChecked = prefs.getBoolean(key, def)
-            setOnCheckedChangeListener { _: CompoundButton, c: Boolean -> prefs.edit().putBoolean(key, c).apply() }
+        val vib = Switch(this).apply {
+            text = "Vibrar al detectar un gesto"; textSize = 15f; setTextColor(Color.WHITE)
+            isChecked = Prefs.vibrate(prefs)
+            setOnCheckedChangeListener { _: CompoundButton, c: Boolean -> prefs.edit().putBoolean("vibrate", c).apply() }
         }
-        add(cardView(
-            text("Ajustes", 17f, bold = true), sensLabel, seek,
-            switch("Invertir arriba / abajo", "invert", false),
-            switch("Vibrar al detectar un gesto", "vibrate", true)
-        ))
+        add(cardView(text("Ajustes", 17f, bold = true), sensLabel, seek, vib))
 
         setContentView(ScrollView(this).apply { setBackgroundColor(bg); addView(root) })
     }
