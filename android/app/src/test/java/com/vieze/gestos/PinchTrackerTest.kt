@@ -39,6 +39,16 @@ class PinchTrackerTest {
         assertEquals(false, t.pinching)
     }
 
+    @Test fun dobladoEnPoseUnDedoNoEsPellizco() {
+        // medio, anular y meñique doblados + pulgar junto al índice = bajar el dedo, no pellizco
+        val t = PinchTracker()
+        val curled = mapOf(12 to (0f to .15f), 16 to (.18f to .17f), 20 to (.3f to .2f))
+        val h = hand(.5f, .5f, true).mapIndexed { i, p ->
+            curled[i]?.let { (x, y) -> P(.5f + x * .2f, .5f + y * .2f) } ?: p
+        }
+        repeat(5) { assertEquals(null, t.update(h)) }
+    }
+
     @Test fun perderLaManoSuelta() {
         val t = PinchTracker()
         repeat(3) { t.update(hand(.5f, .5f, true)) }

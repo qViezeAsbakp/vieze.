@@ -13,6 +13,7 @@ import kotlin.math.hypot
  * Ids:
  *   mano abierta:  "mov:arriba" "mov:abajo" "mov:izquierda" "mov:derecha" "mov:adelante" "mov:atras"
  *   un dedo (☝️):  "dedo:arriba" "dedo:abajo" "dedo:izquierda" "dedo:derecha"
+ *                  "dedo:doblar" "dedo:estirar" (bajar / subir el índice sin mover la mano)
  *   muñeca:        "mov:girar_izq" "mov:girar_der"
  *   poses:         "pose:puno" o "pose:<dedos>" (p. ej. "pose:01100")
  */
@@ -38,12 +39,15 @@ class GestureDetector(sensitivity: Float = 1f) {
     private var poseId: String? = null
     private var poseSince = 0L
     private var poseFired = false
+    private var idxState: Char? = null     // índice '1' estirado / '0' doblado (en pose ☝️)
+    private var idxSeenAt = 0L
+    private var fistBlockUntil = 0L
     private var twist: String? = null
     private var twistSince = 0L
     private var twistFired = false
 
     fun lost() {
-        history.clear(); sx = Float.NaN; strokeLocked = false
+        history.clear(); sx = Float.NaN; strokeLocked = false; idxState = null
         poseId = null; poseFired = false
         twist = null; twistFired = false
     }
@@ -59,12 +63,28 @@ class GestureDetector(sensitivity: Float = 1f) {
         if (lm.size < 21) { lost(); return null }
         val f = Hand.fingers(lm)
 
+        // ---- Doblar / estirar el índice (medio, anular y meñique doblados) ----
+        if (fingerMoves && f.substring(2) == "000" && f[1] != Hand.UNKNOWN) {
+            val prev = idxState
+            if (prev != null && f[1] != prev && t - idxSeenAt <= FLEX_MS && t >= cooldownUntil) {
+                idxState = f[1]; idxSeenAt = t
+                cooldownUntil = t + COOLDOWN_MS
+                fistBlockUntil = t + FIST_BLOCK_MS
+                poseId = null; history.clear(); sx = Float.NaN
+                return if (f[1] == '0') "dedo:doblar" else "dedo:estirar"
+            }
+            idxState = f[1]; idxSeenAt = t
+        } else if (f.substring(2) != "000") {
+            idxState = null
+        }
+
         // ---- Poses (mantener quieta) ----
         val pose = when {
             f in customPoses -> "pose:$f"
-            Hand.isFist(f) -> "pose:puno"
+            Hand.isFist(f) && t >= fistBlockUntil -> "pose:puno"
             else -> null
         }
+        if (pose == null && Hand.isFist(f)) { poseId = null; history.clear(); return null } // puño bloqueado
         if (pose != null) {
             if (pose != poseId) { poseId = pose; poseSince = t; poseFired = false }
             history.clear(); sx = Float.NaN
@@ -206,6 +226,10 @@ class GestureDetector(sensitivity: Float = 1f) {
         const val POSE_HOLD_MS = 450L
         const val POSE_COOLDOWN_MS = 500L
         const val TWIST_HOLD_MS = 200L
+        /** Tiempo máximo del cambio estirado↔doblado para contar como gesto. */
+        const val FLEX_MS = 450L
+        /** Tras doblar el índice, el puño se ignora este tiempo. */
+        const val FIST_BLOCK_MS = 1200L
         const val SMOOTH = 0.6f
         /** Distancia del deslizamiento en tamaños de mano (con sensibilidad 1). */
         const val SWIPE_HANDS = 1.0f

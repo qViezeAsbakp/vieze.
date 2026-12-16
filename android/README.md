@@ -12,6 +12,7 @@ apps (lector de manga, Reels, TikTok…) con gestos de la mano.
 | 🫸 Empujar hacia la cámara | tocar el centro (pausar video) |
 | 🤏 Juntar pulgar e índice y mover | arrastra la pantalla en tiempo real, como con el dedo |
 | ☝️ Un dedo arriba/abajo/izquierda/derecha | gestos aparte (por defecto: volumen) |
+| ☝️👇 Doblar / ☝️👆 estirar el índice | por defecto doblar = siguiente |
 | 🔄 Girar la muñeca izquierda/derecha | configurable |
 | ✊ Puño ~0,5 s | pausar / reanudar los gestos |
 

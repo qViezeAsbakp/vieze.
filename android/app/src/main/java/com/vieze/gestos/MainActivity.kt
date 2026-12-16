@@ -147,6 +147,7 @@ class MainActivity : Activity() {
             text(
                 "⬆️ ⬇️  Mano arriba / abajo → deslizar (siguiente / anterior)\n" +
                 "☝️  Un dedo arriba / abajo → volumen\n" +
+                "☝️👇  Doblar el índice (bajar el dedo) → siguiente\n" +
                 "🔄  Girar la muñeca → asígnale lo que quieras\n" +
                 "⬅️ ➡️  Mano a un lado → pasar página\n" +
                 "🔙  Echa la mano hacia atrás → Atrás\n" +

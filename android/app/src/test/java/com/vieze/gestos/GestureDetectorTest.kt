@@ -113,6 +113,22 @@ class GestureDetectorTest {
         assertEquals(listOf("mov:girar_der", "mov:girar_izq"), out)
     }
 
+    @Test fun doblarYEstirarIndice() {
+        val p = floatArrayOf(.5f, .5f, .2f)
+        val point = setOf(4, 12, 16, 20)            // ☝️
+        val bent = setOf(4, 8, 12, 16, 20)          // índice doblado (queda como puño)
+        val frames = seq(p, p, 400, 12, 0, point) + seq(p, p, 1000, 30, 420, bent) + seq(p, p, 400, 12, 1450, point)
+        // Al doblar: "dedo:doblar" y NO puño (aunque la mano quede cerrada un segundo).
+        // Al estirar: "dedo:estirar".
+        assertEquals(listOf("dedo:doblar", "dedo:estirar"), run(frames))
+    }
+
+    @Test fun punoNormalSigueFuncionando() {
+        val p = floatArrayOf(.5f, .5f, .2f)
+        // Cerrar la mano abierta (no desde ☝️) sigue siendo puño.
+        assertEquals(listOf("pose:puno"), run(seq(p, p, 300, 9) + seq(p, p, 1000, 30, 330, setOf(4, 8, 12, 16, 20))))
+    }
+
     @Test fun puno() {
         val p = floatArrayOf(.5f, .5f, .2f)
         assertEquals(listOf("pose:puno"), run(seq(p, p, 1000, 30, 0, setOf(4, 8, 12, 16, 20))))

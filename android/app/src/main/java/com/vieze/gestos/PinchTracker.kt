@@ -40,6 +40,9 @@ class PinchTracker {
         val py = (lm[4].y + lm[8].y) / 2f
 
         if (!pinching) {
+            // En la pose ☝️ (medio, anular y meñique doblados) el pulgar queda junto
+            // al índice: doblar el índice NO es un pellizco.
+            if (Hand.fingers(lm).substring(2) == "000") { closeFrames = 0; return null }
             closeFrames = if (r < CLOSE) closeFrames + 1 else 0
             if (closeFrames >= 2) {
                 pinching = true; openFrames = 0

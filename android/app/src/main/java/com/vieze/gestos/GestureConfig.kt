@@ -49,6 +49,8 @@ object GestureConfig {
         "dedo:abajo" to "☝️⬇️ Un dedo hacia abajo",
         "dedo:izquierda" to "☝️⬅️ Un dedo a la izquierda",
         "dedo:derecha" to "☝️➡️ Un dedo a la derecha",
+        "dedo:doblar" to "☝️👇 Bajar (doblar) el dedo índice",
+        "dedo:estirar" to "☝️👆 Subir (estirar) el dedo índice",
         "pose:puno" to "✊ Puño (mantener)",
     )
 
@@ -75,6 +77,7 @@ object GestureConfig {
         "pose:puno" to Action.TOGGLE_PAUSE,
         "dedo:arriba" to Action.VOLUME_UP,
         "dedo:abajo" to Action.VOLUME_DOWN,
+        "dedo:doblar" to Action.SWIPE_UP,
     )
 
     const val KEY_MAP = "mapa"
