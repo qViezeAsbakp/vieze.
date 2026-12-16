@@ -1,5 +1,7 @@
 # Vieze · Control con la mano
 
+> ¿Quieres controlar **otras apps en segundo plano** (manga, Reels) en Android? Usa la app nativa de la carpeta [`android/`](android/README.md).
+
 App web que usa la cámara para reconocer gestos de tu mano y ejecutar acciones.
 Todo se procesa en tu dispositivo: el video no se envía a ningún servidor.
 

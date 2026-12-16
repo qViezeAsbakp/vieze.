@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Vieze Gestos</string>
+    <string name="accessibility_label">Vieze Gestos</string>
+    <string name="accessibility_description">Permite que Vieze Gestos haga deslizamientos y pulse Atrás en otras apps cuando mueves la mano frente a la cámara. No lee el contenido de la pantalla.</string>
+</resources>
