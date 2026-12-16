@@ -35,10 +35,21 @@ la app explica cómo volver a activarlo (ícono de candado en la barra de
 direcciones) y muestra un botón **Reintentar**. También avisa si la cámara está
 ocupada por otra app, si no hay cámara o si se desconecta.
 
+## Instalarla en el celular
+
+Ábrela desde GitHub Pages (https) y:
+
+- **Android (Chrome):** pulsa el botón **📲 Instalar app** de arriba, o menú ⋮ → *Instalar app* / *Agregar a pantalla de inicio*.
+- **iPhone (Safari):** botón Compartir → *Agregar a pantalla de inicio*.
+
+Queda con su ícono, se abre a pantalla completa y funciona sin internet
+(la primera vez descarga unos 23 MB).
+
 ## Archivos
 
 - `index.html`, `styles.css`: interfaz.
 - `app.js`: cámara, permisos, detección y acciones.
+- `manifest.webmanifest`, `sw.js`, `icons/`: instalación como app y uso sin internet.
 - `gestures.js`: reconoce los gestos a partir de los 21 puntos de la mano.
 - `vendor/mediapipe/`, `models/`: [MediaPipe Hand Landmarker](https://developers.google.com/mediapipe/solutions/vision/hand_landmarker) (Apache 2.0), incluido localmente para no depender de servicios externos.
 

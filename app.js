@@ -415,8 +415,32 @@ stopBtn.addEventListener('click', () => {
 });
 window.addEventListener('pagehide', stopCamera);
 
+if (window.matchMedia('(max-width: 820px)').matches) $('help').open = false;
+
 renderGrid();
 if (checkSupport()) watchPermission();
+
+// ---------- Instalar como app ----------
+
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Service worker no registrado', e));
+}
+
+let installPrompt = null;
+const installBtn = $('installBtn');
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  installBtn.hidden = false;
+});
+installBtn.addEventListener('click', async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt = null;
+  installBtn.hidden = true;
+});
+window.addEventListener('appinstalled', () => { installBtn.hidden = true; });
 
 // Exponer para pruebas.
 window.__vieze = { handleGesture };

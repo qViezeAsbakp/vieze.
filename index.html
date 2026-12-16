@@ -4,12 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Vieze · Control por gestos</title>
+  <meta name="theme-color" content="#0f1218">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Vieze">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header class="top">
     <h1>Vieze <span>control con la mano</span></h1>
-    <div class="status" id="status" data-state="idle">Cámara apagada</div>
+    <div class="top-right">
+      <button class="btn small" id="installBtn" hidden>📲 Instalar app</button>
+      <div class="status" id="status" data-state="idle">Cámara apagada</div>
+    </div>
   </header>
 
   <main class="layout">
@@ -35,7 +46,7 @@
 
       <div class="gesture-flash" id="flash" aria-live="polite"></div>
 
-      <details class="help" open>
+      <details class="help" id="help" open>
         <summary>Gestos disponibles</summary>
         <ul class="gesture-list">
           <li><b>⬆️ Arriba</b> desliza la mano hacia arriba <kbd>↑</kbd></li>
