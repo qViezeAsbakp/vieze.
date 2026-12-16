@@ -125,18 +125,37 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
         notifyState()
     }
 
+    private var dragging = false
+
     private fun handlePinch(ev: PinchTracker.Event) {
         val acc = ControlAccessibilityService.instance
+        val gain = 1.6f * Prefs.sensitivity(prefs)
         when (ev) {
             is PinchTracker.Event.Start -> {
+                // Todavía no tocamos la pantalla: esperamos a que la mano se mueva
+                // (si no, la app lo toma como un clic o una pulsación larga).
+                dragging = false
                 if (paused || acc == null) return
-                acc.dragBegin()
                 vibrate(1)
-                lastGesture = "🤏 Arrastrando…"
+                lastGesture = "🤏 Pellizco: mueve la mano"
                 notifyState()
             }
-            is PinchTracker.Event.Move -> acc?.dragMove(ev.dx, ev.dy, 1.6f * Prefs.sensitivity(prefs))
-            is PinchTracker.Event.End -> acc?.dragEnd()
+            is PinchTracker.Event.Move -> {
+                if (paused || acc == null) return
+                if (!dragging) {
+                    if (kotlin.math.hypot(ev.dx, ev.dy) < START_MOVE) return
+                    dragging = true
+                    acc.dragBegin(ev.dx, ev.dy, gain)
+                    lastGesture = "🤏 Arrastrando…"
+                    notifyState()
+                } else {
+                    acc.dragMove(ev.dx, ev.dy, gain)
+                }
+            }
+            is PinchTracker.Event.End -> {
+                if (dragging) acc?.dragEnd()
+                dragging = false
+            }
         }
     }
 
@@ -217,6 +236,8 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
         private const val TAG = "ViezeGestos"
         private const val CHANNEL = "gestos"
         private const val NOTIF_ID = 7
+        /** Cuánto mover la mano pellizcada (fracción de la imagen) antes de tocar la pantalla. */
+        private const val START_MOVE = 0.03f
         const val ACTION_STOP = "com.vieze.gestos.STOP"
         const val ACTION_TOGGLE_PAUSE = "com.vieze.gestos.TOGGLE_PAUSE"
 

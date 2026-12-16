@@ -90,12 +90,17 @@ class ControlAccessibilityService : AccessibilityService() {
     private var tgtX = 0f; private var tgtY = 0f
     private var originX = 0f; private var originY = 0f
 
-    /** Empieza a "apoyar el dedo" en el centro de la pantalla. */
-    fun dragBegin() {
+    /**
+     * Apoya el "dedo" en el centro de la pantalla y lo empieza a mover ya hacia
+     * donde va la mano, para que la app lo tome como desplazamiento y no como
+     * una pulsación larga.
+     */
+    fun dragBegin(dx: Float, dy: Float, gain: Float) {
         val dm = resources.displayMetrics
         originX = dm.widthPixels / 2f; originY = dm.heightPixels / 2f
-        curX = originX; curY = originY; tgtX = originX; tgtY = originY
+        curX = originX; curY = originY
         dragStroke = null; dragEnding = false; dragActive = true
+        dragMove(dx, dy, gain)
         if (!dragBusy) dragStep()
     }
 

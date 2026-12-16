@@ -11,8 +11,8 @@ android {
         applicationId = "com.vieze.gestos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.3.1"
         // Solo celulares modernos (64 bits): casi todos los Android de los últimos años.
         ndk { abiFilters += "arm64-v8a" }
     }
