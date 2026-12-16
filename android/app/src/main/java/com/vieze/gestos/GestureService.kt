@@ -35,6 +35,9 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
     private val faceDetector = FaceGestureDetector()
     private val pinch = PinchTracker()
     @Volatile private var pinchEnabled = true
+    @Volatile private var cursorEnabled = false
+    private var curX = Float.NaN; private var curY = 0f
+    private var pinchStartAt = 0L
     @Volatile private var actions: Map<String, Action> = emptyMap()
     private var names: Map<String, String> = emptyMap()
     private var lastHandSeen = 0L
@@ -52,7 +55,10 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
     private fun loadConfig() {
         detector.sensitivity = Prefs.sensitivity(prefs)
         faceDetector.sensitivity = Prefs.sensitivity(prefs)
-        pinchEnabled = Prefs.pinch(prefs)
+        pinchEnabled = Prefs.pinch(prefs) || Prefs.cursor(prefs)
+        cursorEnabled = Prefs.cursor(prefs)
+        detector.fingerMoves = !cursorEnabled
+        if (!cursorEnabled) main.post { ControlAccessibilityService.instance?.cursorHide() }
         actions = GestureConfig.actions(prefs)
         val poses = GestureConfig.poses(prefs)
         detector.customPoses = poses.map { it.fingers }.toSet()
@@ -117,11 +123,16 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
         if (hand == null) {
             detector.lost()
             pinch.reset()?.let { ev -> main.post { handlePinch(ev) } }
+            if (cursorEnabled && now - lastHandSeen > 800 && !curX.isNaN()) {
+                curX = Float.NaN
+                main.post { ControlAccessibilityService.instance?.cursorHide() }
+            }
             if (handVisible && now - lastHandSeen > 400) { handVisible = false; main.post { notifyState() } }
             return
         }
         lastHandSeen = now
         if (!handVisible) { handVisible = true; main.post { notifyState() } }
+        if (cursorEnabled && !pinch.pinching && !paused) moveCursor(hand)
         if (pinchEnabled) {
             val ev = pinch.update(hand)
             if (ev != null) main.post { handlePinch(ev) }
@@ -149,17 +160,34 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
 
     private var dragging = false
 
+    /** El puntero sigue la punta del índice (zona central de la cámara = toda la pantalla). */
+    private fun moveCursor(hand: List<P>) {
+        val tx = ((hand[8].x - 0.15f) / 0.7f).coerceIn(0f, 1f)
+        val ty = ((hand[8].y - 0.15f) / 0.6f).coerceIn(0f, 1f)
+        if (curX.isNaN()) { curX = tx; curY = ty }
+        else {
+            // Suavizado adaptativo: quieto = estable, rápido = sigue sin retraso.
+            val speed = kotlin.math.hypot(tx - curX, ty - curY)
+            val a = (0.2f + speed * 6f).coerceIn(0.2f, 0.85f)
+            curX += (tx - curX) * a; curY += (ty - curY) * a
+        }
+        val x = curX; val y = curY
+        main.post { ControlAccessibilityService.instance?.cursorShow(x, y) }
+    }
+
     private fun handlePinch(ev: PinchTracker.Event) {
         val acc = ControlAccessibilityService.instance
         val gain = 1.6f * Prefs.sensitivity(prefs)
         when (ev) {
             is PinchTracker.Event.Start -> {
-                // Todavía no tocamos la pantalla: esperamos a que la mano se mueva
-                // (si no, la app lo toma como un clic o una pulsación larga).
+                // Todavía no tocamos la pantalla: esperamos a ver si la mano se mueve
+                // (arrastrar) o se suelta rápido (tocar, en modo puntero).
                 dragging = false
+                pinchStartAt = android.os.SystemClock.uptimeMillis()
                 if (paused || acc == null) return
+                if (cursorEnabled) acc.cursorPressed(true)
                 vibrate(1)
-                lastGesture = "🤏 Pellizco: mueve la mano"
+                lastGesture = if (cursorEnabled) "🎯 Pellizco: suelta para tocar o mueve para arrastrar" else "🤏 Pellizco: mueve la mano"
                 notifyState()
             }
             is PinchTracker.Event.Move -> {
@@ -167,7 +195,8 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
                 if (!dragging) {
                     if (kotlin.math.hypot(ev.dx, ev.dy) < START_MOVE) return
                     dragging = true
-                    acc.dragBegin(ev.dx, ev.dy, gain)
+                    if (cursorEnabled) acc.dragBegin(ev.dx, ev.dy, gain, acc.cursorX, acc.cursorY)
+                    else acc.dragBegin(ev.dx, ev.dy, gain)
                     lastGesture = "🤏 Arrastrando…"
                     notifyState()
                 } else {
@@ -176,6 +205,13 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
             }
             is PinchTracker.Event.End -> {
                 if (dragging) acc?.dragEnd()
+                else if (cursorEnabled && !paused && acc != null &&
+                    android.os.SystemClock.uptimeMillis() - pinchStartAt < TAP_MS) {
+                    acc.tapAt(acc.cursorX, acc.cursorY)
+                    lastGesture = "🎯 Toque"
+                    notifyState()
+                }
+                acc?.cursorPressed(false)
                 dragging = false
             }
         }
@@ -254,6 +290,7 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
         handVisible = false
         prefs.unregisterOnSharedPreferenceChangeListener(this)
         tracker?.stop(); tracker = null
+        ControlAccessibilityService.instance?.cursorHide()
         listeners.forEach { it() }
         super.onDestroy()
     }
@@ -264,6 +301,8 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
         private const val NOTIF_ID = 7
         /** Cuánto mover la mano pellizcada (fracción de la imagen) antes de tocar la pantalla. */
         private const val START_MOVE = 0.03f
+        /** Pellizco más corto que esto (sin mover) = tocar donde está el puntero. */
+        private const val TAP_MS = 600L
         const val ACTION_STOP = "com.vieze.gestos.STOP"
         const val ACTION_TOGGLE_PAUSE = "com.vieze.gestos.TOGGLE_PAUSE"
 

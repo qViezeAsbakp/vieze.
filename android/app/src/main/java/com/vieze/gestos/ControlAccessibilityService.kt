@@ -3,7 +3,14 @@ package com.vieze.gestos
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PixelFormat
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
@@ -18,7 +25,7 @@ class ControlAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() { instance = this }
     override fun onUnbind(intent: android.content.Intent?): Boolean { instance = null; return super.onUnbind(intent) }
-    override fun onDestroy() { instance = null; super.onDestroy() }
+    override fun onDestroy() { instance = null; cursorRemove(); super.onDestroy() }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
 
@@ -76,6 +83,73 @@ class ControlAccessibilityService : AccessibilityService() {
         }
     }
 
+    // ---------- Puntero en el aire ----------
+
+    private var cursorView: View? = null
+    private var cursorParams: WindowManager.LayoutParams? = null
+    var cursorX = 0f; private set
+    var cursorY = 0f; private set
+
+    private inner class Dot(c: Context) : View(c) {
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(150, 59, 110, 240) }
+        private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = resources.displayMetrics.density * 2.5f
+        }
+        var down = false
+            set(v) { field = v; invalidate() }
+        override fun onDraw(cv: Canvas) {
+            val r = width / 2f
+            fill.color = if (down) Color.argb(200, 60, 207, 142) else Color.argb(150, 59, 110, 240)
+            cv.drawCircle(r, r, r * 0.8f, fill)
+            cv.drawCircle(r, r, r * 0.8f, ring)
+        }
+    }
+
+    private fun cursorSizePx() = (resources.displayMetrics.density * 34).toInt()
+
+    /** Muestra/mueve el puntero. nx, ny en 0..1 de la pantalla. */
+    fun cursorShow(nx: Float, ny: Float) {
+        val dm = resources.displayMetrics
+        cursorX = (nx.coerceIn(0f, 1f) * dm.widthPixels)
+        cursorY = (ny.coerceIn(0f, 1f) * dm.heightPixels)
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val size = cursorSizePx()
+        if (cursorView == null) {
+            val p = WindowManager.LayoutParams(
+                size, size,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply { gravity = Gravity.TOP or Gravity.START }
+            val v = Dot(this)
+            try { wm.addView(v, p) } catch (e: Exception) { return }
+            cursorView = v; cursorParams = p
+        }
+        val p = cursorParams ?: return
+        p.x = (cursorX - size / 2f).toInt(); p.y = (cursorY - size / 2f).toInt()
+        cursorView?.visibility = View.VISIBLE
+        try { wm.updateViewLayout(cursorView, p) } catch (_: Exception) { }
+    }
+
+    fun cursorPressed(on: Boolean) { (cursorView as? Dot)?.down = on }
+
+    fun cursorHide() { cursorView?.visibility = View.GONE }
+
+    private fun cursorRemove() {
+        val v = cursorView ?: return
+        try { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(v) } catch (_: Exception) { }
+        cursorView = null; cursorParams = null
+    }
+
+    fun tapAt(x: Float, y: Float) {
+        dispatchGesture(
+            GestureDescription.Builder().addStroke(stroke(Path().apply { moveTo(x, y) }, 0, 50)).build(),
+            null, null
+        )
+    }
+
     // ---------- Arrastre continuo (pellizcar y arrastrar) ----------
 
     private val dragCb = object : GestureResultCallback() {
@@ -95,9 +169,9 @@ class ControlAccessibilityService : AccessibilityService() {
      * donde va la mano, para que la app lo tome como desplazamiento y no como
      * una pulsación larga.
      */
-    fun dragBegin(dx: Float, dy: Float, gain: Float) {
+    fun dragBegin(dx: Float, dy: Float, gain: Float, fromX: Float? = null, fromY: Float? = null) {
         val dm = resources.displayMetrics
-        originX = dm.widthPixels / 2f; originY = dm.heightPixels / 2f
+        originX = fromX ?: (dm.widthPixels / 2f); originY = fromY ?: (dm.heightPixels / 2f)
         curX = originX; curY = originY
         dragStroke = null; dragEnding = false; dragActive = true
         dragMove(dx, dy, gain)

@@ -1,15 +1,20 @@
 package com.vieze.gestos
 
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.hypot
 
 /**
  * Reconoce gestos a partir de los 21 puntos de la mano (imagen ya en espejo).
  *
- * Devuelve un id de gesto:
- *   movimientos (con la mano abierta): "mov:arriba", "mov:abajo", "mov:izquierda",
- *                                      "mov:derecha", "mov:adelante", "mov:atras"
- *   poses (mantener quieta un momento): "pose:puno" o "pose:<dedos>" (p. ej. "pose:01100")
+ * Los movimientos se miden en "tamaños de mano", así funciona igual cerca o lejos
+ * de la cámara.
+ *
+ * Ids:
+ *   mano abierta:  "mov:arriba" "mov:abajo" "mov:izquierda" "mov:derecha" "mov:adelante" "mov:atras"
+ *   un dedo (☝️):  "dedo:arriba" "dedo:abajo" "dedo:izquierda" "dedo:derecha"
+ *   muñeca:        "mov:girar_izq" "mov:girar_der"
+ *   poses:         "pose:puno" o "pose:<dedos>" (p. ej. "pose:01100")
  */
 class GestureDetector(sensitivity: Float = 1f) {
     private data class Sample(val t: Long, val x: Float, val y: Float, val size: Float)
@@ -17,26 +22,44 @@ class GestureDetector(sensitivity: Float = 1f) {
     var sensitivity: Float = sensitivity
         set(v) { field = v.coerceIn(0.5f, 2f) }
 
-    /** Patrones de dedos de las poses personalizadas que se deben reconocer. */
+    /** Patrones de dedos de las poses personalizadas. */
     @Volatile var customPoses: Set<String> = emptySet()
+    /** Si es false no se reconocen los movimientos con un dedo (p. ej. en modo puntero). */
+    @Volatile var fingerMoves: Boolean = true
 
     private val history = ArrayDeque<Sample>()
+    private var family = ""          // "mov" o "dedo": si cambia, se reinicia el historial
+    private var sx = Float.NaN; private var sy = 0f; private var ss = 0f
     private var cooldownUntil = 0L
-    private var armed = true
+    private var lastFired: String? = null
+    private var lastFiredAt = -10_000L
+    /** Tras un gesto, el mismo trazo no vuelve a contar hasta que la mano se frene o regrese. */
+    private var strokeLocked = false
     private var poseId: String? = null
     private var poseSince = 0L
     private var poseFired = false
+    private var twist: String? = null
+    private var twistSince = 0L
+    private var twistFired = false
 
     fun lost() {
-        history.clear(); armed = true
+        history.clear(); sx = Float.NaN; strokeLocked = false
         poseId = null; poseFired = false
+        twist = null; twistFired = false
+    }
+
+    /** Ángulo de la mano: 0 = dedos hacia arriba; positivo = inclinada a tu derecha. */
+    fun handAngle(lm: List<P>): Float {
+        val dx = lm[9].x - lm[0].x
+        val dy = lm[0].y - lm[9].y
+        return Math.toDegrees(atan2(dx, dy).toDouble()).toFloat()
     }
 
     fun update(lm: List<P>, t: Long): String? {
         if (lm.size < 21) { lost(); return null }
         val f = Hand.fingers(lm)
 
-        // ---- Poses ----
+        // ---- Poses (mantener quieta) ----
         val pose = when {
             f in customPoses -> "pose:$f"
             Hand.isFist(f) -> "pose:puno"
@@ -44,81 +67,147 @@ class GestureDetector(sensitivity: Float = 1f) {
         }
         if (pose != null) {
             if (pose != poseId) { poseId = pose; poseSince = t; poseFired = false }
-            history.clear()
+            history.clear(); sx = Float.NaN
             if (!poseFired && t - poseSince >= POSE_HOLD_MS && t >= cooldownUntil) {
                 poseFired = true
                 cooldownUntil = t + POSE_COOLDOWN_MS
-                armed = true
                 return pose
             }
             return null
         }
-        // Tolerar un cuadro dudoso sin perder la pose que se está manteniendo.
         if (poseId != null && Hand.UNKNOWN in f && t - poseSince < POSE_HOLD_MS * 3) return null
         poseId = null; poseFired = false
 
-        // ---- Movimientos: solo con la mano abierta ----
-        if (!Hand.isOpenish(f)) { history.clear(); return null }
+        // ---- Familia del movimiento según la forma de la mano ----
+        val fam = when {
+            Hand.isOpenish(f) -> "mov"
+            fingerMoves && isPointing(f) -> "dedo"
+            else -> null
+        }
+        if (fam == null) { history.clear(); sx = Float.NaN; twist = null; return null }
+        if (fam != family) { family = fam; history.clear(); sx = Float.NaN }
 
-        val idx = intArrayOf(0, 5, 9, 13, 17)
+        // ---- Girar la muñeca (solo mano abierta) ----
+        if (fam == "mov") {
+            val a = handAngle(lm)
+            val on = 38f / sensitivity.coerceAtMost(1.5f)
+            val cur = when { a > on -> "mov:girar_der"; a < -on -> "mov:girar_izq"; else -> null }
+            if (cur != null) {
+                if (cur != twist) { twist = cur; twistSince = t; twistFired = false }
+                history.clear(); sx = Float.NaN
+                if (!twistFired && t - twistSince >= TWIST_HOLD_MS && t >= cooldownUntil) {
+                    twistFired = true
+                    cooldownUntil = t + COOLDOWN_MS
+                    return cur
+                }
+                return null
+            } else if (abs(a) < on * 0.5f) {
+                twist = null; twistFired = false
+            } else if (twist != null) {
+                return null // todavía inclinada: no mezclar con deslizamientos
+            }
+        }
+
+        // ---- Posición suavizada ----
+        val idx = if (fam == "dedo") intArrayOf(8) else intArrayOf(0, 5, 9, 13, 17)
         val cx = idx.map { lm[it].x }.average().toFloat()
         val cy = idx.map { lm[it].y }.average().toFloat()
         val size = (Hand.d(lm[0], lm[9]) + Hand.d(lm[5], lm[17])) / 2f
-        val s = Sample(t, cx, cy, size)
+        if (sx.isNaN()) { sx = cx; sy = cy; ss = size }
+        else { sx += (cx - sx) * SMOOTH; sy += (cy - sy) * SMOOTH; ss += (size - ss) * SMOOTH }
+        val s = Sample(t, sx, sy, ss)
 
-        if (t < cooldownUntil) return null
         history.addLast(s)
         while (history.isNotEmpty() && t - history.first().t > WINDOW_MS) history.removeFirst()
+        if (t < cooldownUntil) return null
 
-        val swipe = 0.13f / sensitivity
-        val depthUp = 1f + 0.28f / sensitivity
-        val depthDown = 1f / depthUp
-
-        // Tras un movimiento, esperar a que la mano se frene (evita que el
-        // regreso de la mano dispare el gesto contrario).
-        if (!armed) {
-            val recent = history.filter { t - it.t <= STILL_MS }
-            if (recent.size >= 2 && recent.last().t - recent.first().t >= STILL_MS * 0.6) {
+        if (strokeLocked) {
+            val recent = history.filter { t - it.t <= 100 }
+            if (recent.size >= 2) {
                 val a = recent.first(); val b = recent.last()
-                val move = hypot(b.x - a.x, b.y - a.y)
+                val u = maxOf(a.size, 1e-4f)
+                val (fx, fy) = dirVector(lastFired)
+                val along = ((b.x - a.x) * fx + (b.y - a.y) * fy) / u   // avance en la dirección del gesto
                 val r = b.size / a.size
-                if (move < swipe * 0.4f && r in 0.88f..1.12f) {
-                    armed = true; history.clear(); history.addLast(s)
+                val depthStill = r in 0.95f..1.05f
+                if (along < 0.12f && (fx != 0f || fy != 0f || depthStill)) {
+                    strokeLocked = false
+                    history.clear(); history.addLast(s)
                 }
             }
-            return null
+            if (strokeLocked) return null
         }
 
         val first = history.first()
         if (history.size < 3 || t - first.t < MIN_SPAN_MS) return null
-        val dx = s.x - first.x
-        val dy = s.y - first.y
+        val unit = maxOf(first.size, 1e-4f)          // tamaño de la mano
+        val dx = (s.x - first.x) / unit
+        val dy = (s.y - first.y) / unit
         val adx = abs(dx); val ady = abs(dy)
         val planar = hypot(dx, dy)
         val ratio = s.size / first.size
 
-        if (ratio >= depthUp && planar < swipe * 1.2f) return fire("mov:adelante", t)
-        if (ratio <= depthDown && planar < swipe * 1.2f) return fire("mov:atras", t)
-        if (maxOf(adx, ady) >= swipe) {
-            if (adx >= ady * 1.3f) return fire(if (dx > 0) "mov:derecha" else "mov:izquierda", t)
-            if (ady >= adx * 1.3f) return fire(if (dy > 0) "mov:abajo" else "mov:arriba", t)
+        val swipe = SWIPE_HANDS / sensitivity
+        val depthUp = 1f + 0.28f / sensitivity
+        val depthDown = 1f / depthUp
+
+        var g: String? = null
+        if (fam == "mov" && ratio >= depthUp && planar < swipe * 1.2f) g = "mov:adelante"
+        else if (fam == "mov" && ratio <= depthDown && planar < swipe * 1.2f) g = "mov:atras"
+        else if (maxOf(adx, ady) >= swipe) {
+            val dir = when {
+                adx >= ady * 1.3f -> if (dx > 0) "derecha" else "izquierda"
+                ady >= adx * 1.3f -> if (dy > 0) "abajo" else "arriba"
+                else -> null
+            }
+            if (dir != null) g = "$fam:$dir"
         }
-        return null
+        if (g == null) return null
+
+        // El regreso de la mano (dirección contraria al último gesto) no cuenta.
+        if (lastFired != null && g == opposite(lastFired!!) && t - lastFiredAt < RETURN_MS) {
+            lastFiredAt = t // mientras el regreso sigue, se sigue ignorando
+            history.clear(); history.addLast(s)
+            return null
+        }
+        cooldownUntil = t + COOLDOWN_MS
+        lastFired = g; lastFiredAt = t
+        strokeLocked = true
+        history.clear(); history.addLast(s)
+        return g
     }
 
-    private fun fire(id: String, t: Long): String {
-        cooldownUntil = t + COOLDOWN_MS
-        history.clear()
-        armed = false
-        return id
+    private fun dirVector(id: String?): Pair<Float, Float> = when (id?.substringAfter(':')) {
+        "arriba" -> 0f to -1f
+        "abajo" -> 0f to 1f
+        "izquierda" -> -1f to 0f
+        "derecha" -> 1f to 0f
+        else -> 0f to 0f
+    }
+
+    private fun isPointing(f: String) = f[1] != '0' && f[2] == '0' && f[3] == '0' && f[4] == '0'
+
+    private fun opposite(id: String): String {
+        val (fam, dir) = id.split(":")
+        val o = when (dir) {
+            "arriba" -> "abajo"; "abajo" -> "arriba"
+            "izquierda" -> "derecha"; "derecha" -> "izquierda"
+            "adelante" -> "atras"; "atras" -> "adelante"
+            else -> return ""
+        }
+        return "$fam:$o"
     }
 
     companion object {
-        const val WINDOW_MS = 300L
+        const val WINDOW_MS = 280L
         const val MIN_SPAN_MS = 60L
-        const val COOLDOWN_MS = 300L
-        const val STILL_MS = 90L
+        const val COOLDOWN_MS = 250L
+        const val RETURN_MS = 900L
         const val POSE_HOLD_MS = 450L
         const val POSE_COOLDOWN_MS = 500L
+        const val TWIST_HOLD_MS = 200L
+        const val SMOOTH = 0.6f
+        /** Distancia del deslizamiento en tamaños de mano (con sensibilidad 1). */
+        const val SWIPE_HANDS = 1.0f
     }
 }

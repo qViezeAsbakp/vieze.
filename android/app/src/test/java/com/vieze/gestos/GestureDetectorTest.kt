@@ -14,8 +14,17 @@ class GestureDetectorTest {
     // Puntas dobladas hacia la palma (pulgar 4, índice 8, medio 12, anular 16, meñique 20).
     private val curled = mapOf(4 to (-.1f to .1f), 8 to (-.2f to .15f), 12 to (0f to .15f), 16 to (.18f to .17f), 20 to (.3f to .2f))
 
-    private fun hand(cx: Float, cy: Float, s: Float, curl: Set<Int> = emptySet()) =
-        base.mapIndexed { i, p -> val (x, y) = if (i in curl) curled.getValue(i) else p; P(cx + x * s, cy + y * s) }
+    private fun hand(cx: Float, cy: Float, s: Float, curl: Set<Int> = emptySet(), angleDeg: Float = 0f): List<P> {
+        val a = Math.toRadians(angleDeg.toDouble())
+        val wx = base[0].first; val wy = base[0].second
+        return base.mapIndexed { i, p ->
+            val (x0, y0) = if (i in curl) curled.getValue(i) else p
+            // girar alrededor de la muñeca (positivo = hacia la derecha de la imagen)
+            val rx = (x0 - wx) * Math.cos(a) - (y0 - wy) * Math.sin(a)
+            val ry = (x0 - wx) * Math.sin(a) + (y0 - wy) * Math.cos(a)
+            P(cx + (wx + rx.toFloat()) * s, cy + (wy + ry.toFloat()) * s)
+        }
+    }
 
     private fun seq(from: FloatArray, to: FloatArray, ms: Long, steps: Int = 10, t0: Long = 0, curl: Set<Int> = emptySet()) =
         (0..steps).map { i ->
@@ -70,6 +79,38 @@ class GestureDetectorTest {
         // sube, pausa breve, baja la mano despacio, pausa, vuelve a subir
         val frames = move(a, b) + seq(b, b, 200, 6, 420) + seq(b, a, 700, 20, 640) + seq(a, a, 200, 6, 1360) + seq(a, b, 200, 8, 1580)
         assertEquals(listOf("mov:arriba", "mov:arriba"), run(frames))
+    }
+
+    @Test fun cercaOLejosIgual() {
+        // Mano pequeña (lejos): un movimiento proporcional también cuenta.
+        assertEquals(listOf("mov:arriba"), run(move(floatArrayOf(.5f, .6f, .1f), floatArrayOf(.5f, .5f, .1f))))
+        // Y con mano pequeña, ese mismo movimiento pequeño no cuenta si la mano es grande.
+        assertEquals(emptyList<String>(), run(move(floatArrayOf(.5f, .6f, .3f), floatArrayOf(.5f, .57f, .3f))))
+    }
+
+    @Test fun variosSeguidosMismaDireccion() {
+        // arriba, regreso rápido (ignorado), arriba otra vez sin pausas
+        val a = floatArrayOf(.5f, .65f, .2f); val b = floatArrayOf(.5f, .45f, .2f)
+        val frames = seq(a, a, 200) + seq(a, b, 200, 8, 200) + seq(b, a, 250, 8, 400) + seq(a, b, 200, 8, 650) +
+            seq(b, a, 250, 8, 850) + seq(a, b, 200, 8, 1100)
+        assertEquals(listOf("mov:arriba", "mov:arriba", "mov:arriba"), run(frames))
+    }
+
+    @Test fun unDedo() {
+        val pointing = setOf(4, 12, 16, 20)
+        assertEquals(listOf("dedo:derecha"), run(seq(floatArrayOf(.35f, .5f, .2f), floatArrayOf(.35f, .5f, .2f), 200, 10, 0, pointing) +
+            seq(floatArrayOf(.35f, .5f, .2f), floatArrayOf(.55f, .5f, .2f), 200, 8, 200, pointing)))
+    }
+
+    @Test fun girarMuneca() {
+        val d = GestureDetector()
+        val out = mutableListOf<String>()
+        var t = 0L
+        for (ang in listOf(0f, 0f, 0f, 20f, 40f, 50f, 50f, 50f, 50f, 50f, 50f, 50f, 50f, 30f, 10f, 0f, 0f, -20f, -45f, -50f, -50f, -50f, -50f, -50f, -50f, -50f, -50f)) {
+            d.update(hand(.5f, .5f, .2f, angleDeg = ang), t)?.let { out.add(it) }
+            t += 33
+        }
+        assertEquals(listOf("mov:girar_der", "mov:girar_izq"), out)
     }
 
     @Test fun puno() {

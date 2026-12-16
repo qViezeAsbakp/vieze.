@@ -94,7 +94,8 @@ class TestActivity : ComponentActivity() {
         return "Mano detectada ✅\n" +
             "Dedos: $fingers\n" +
             "Pellizco: " + bar((1f - pinch.ratio(h)).coerceIn(0f, 1f), 1f - PinchTracker.CLOSE) +
-            "\nTamaño mano: %.2f (más grande = más cerca)".format((Hand.d(h[0], h[9]) + Hand.d(h[5], h[17])) / 2f)
+            "\nTamaño mano: %.2f (más grande = más cerca)".format((Hand.d(h[0], h[9]) + Hand.d(h[5], h[17])) / 2f) +
+            "\nGiro muñeca: %.0f°".format(hands.handAngle(h))
     }
 
     private fun faceText(fd: FaceData?, t: Long): String {

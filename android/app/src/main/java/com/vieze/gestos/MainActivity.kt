@@ -146,6 +146,8 @@ class MainActivity : Activity() {
             text("Gestos con la mano", 17f, bold = true),
             text(
                 "⬆️ ⬇️  Mano arriba / abajo → deslizar (siguiente / anterior)\n" +
+                "☝️  Un dedo arriba / abajo → volumen\n" +
+                "🔄  Girar la muñeca → asígnale lo que quieras\n" +
                 "⬅️ ➡️  Mano a un lado → pasar página\n" +
                 "🔙  Echa la mano hacia atrás → Atrás\n" +
                 "✊  Puño medio segundo → pausar / reanudar\n" +
@@ -186,7 +188,12 @@ class MainActivity : Activity() {
             isChecked = Prefs.pinch(prefs)
             setOnCheckedChangeListener { _: CompoundButton, c: Boolean -> prefs.edit().putBoolean("pinch", c).apply() }
         }
-        add(cardView(text("Ajustes", 17f, bold = true), sensLabel, seek, pinchSw, vib))
+        val cursorSw = Switch(this).apply {
+            text = "🎯 Puntero en el aire (☝️ mueve, pellizco rápido = tocar)"; textSize = 15f; setTextColor(Color.WHITE)
+            isChecked = Prefs.cursor(prefs)
+            setOnCheckedChangeListener { _: CompoundButton, c: Boolean -> prefs.edit().putBoolean("cursor", c).apply() }
+        }
+        add(cardView(text("Ajustes", 17f, bold = true), sensLabel, seek, pinchSw, cursorSw, vib))
 
         setContentView(ScrollView(this).apply { setBackgroundColor(bg); addView(root) })
     }
@@ -225,7 +232,7 @@ class MainActivity : Activity() {
         modeText.text = if (mode == Mode.CARA)
             "😮 Boca abierta → siguiente · 🤨 Cejas arriba → anterior · ⬅️ Girar la cabeza → Atrás. Cámbialos en \"Mis gestos\"."
         else
-            "Mueve la mano, pellizca y arrastra, o usa tus poses."
+            "Mueve la mano, pellizca y arrastra, usa tus poses o activa el 🎯 puntero en Ajustes."
         modeText.setTextColor(muted)
 
         val cam = hasCamera()

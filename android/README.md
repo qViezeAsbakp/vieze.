@@ -11,11 +11,18 @@ apps (lector de manga, Reels, TikTok…) con gestos de la mano.
 | 🔙 Echar la mano hacia atrás | botón **Atrás** |
 | 🫸 Empujar hacia la cámara | tocar el centro (pausar video) |
 | 🤏 Juntar pulgar e índice y mover | arrastra la pantalla en tiempo real, como con el dedo |
+| ☝️ Un dedo arriba/abajo/izquierda/derecha | gestos aparte (por defecto: volumen) |
+| 🔄 Girar la muñeca izquierda/derecha | configurable |
 | ✊ Puño ~0,5 s | pausar / reanudar los gestos |
 
 En **✏️ Cambiar gestos y grabar mis poses** puedes elegir qué hace cada gesto
 (deslizar, Atrás, Inicio, volumen, música, doble toque, captura…) y grabar
 poses propias (✌️, 👍, ☝️, 🤟…). Todo se guarda en el celular, sin reinstalar.
+
+## Puntero en el aire 🎯
+
+Actívalo en Ajustes: un círculo sigue tu dedo índice. Pellizco rápido = tocar
+donde está el puntero; pellizcar y mover = arrastrar desde ahí.
 
 ## Modo cara 🙂
 

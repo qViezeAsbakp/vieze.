@@ -43,6 +43,12 @@ object GestureConfig {
         "mov:derecha" to "➡️ Mover la mano a la derecha",
         "mov:atras" to "🔙 Echar la mano hacia atrás",
         "mov:adelante" to "🫸 Empujar la mano hacia la cámara",
+        "mov:girar_izq" to "↪️ Girar la muñeca a la izquierda",
+        "mov:girar_der" to "↩️ Girar la muñeca a la derecha",
+        "dedo:arriba" to "☝️⬆️ Un dedo hacia arriba",
+        "dedo:abajo" to "☝️⬇️ Un dedo hacia abajo",
+        "dedo:izquierda" to "☝️⬅️ Un dedo a la izquierda",
+        "dedo:derecha" to "☝️➡️ Un dedo a la derecha",
         "pose:puno" to "✊ Puño (mantener)",
     )
 
@@ -67,6 +73,8 @@ object GestureConfig {
         "mov:atras" to Action.BACK,
         "mov:adelante" to Action.TAP_CENTER,
         "pose:puno" to Action.TOGGLE_PAUSE,
+        "dedo:arriba" to Action.VOLUME_UP,
+        "dedo:abajo" to Action.VOLUME_DOWN,
     )
 
     const val KEY_MAP = "mapa"
