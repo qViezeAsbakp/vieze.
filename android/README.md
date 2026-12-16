@@ -14,7 +14,7 @@ apps (lector de manga, Reels, TikTok…) con gestos de la mano.
 
 ## Instalar
 
-1. Descarga `vieze-gestos.apk` desde la sección **Releases** del repositorio.
+1. Descarga el APK en el celular: https://github.com/qViezeAsbakp/vieze./raw/claude/busy-keller-tckp1b/descargas/vieze-gestos.apk
 2. Ábrelo y permite "instalar apps de origen desconocido" si Android lo pide.
 3. En la app: da permiso de **cámara**, de **notificaciones** y activa
    **Vieze Gestos** en **Ajustes → Accesibilidad**.
