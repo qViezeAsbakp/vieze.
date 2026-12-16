@@ -46,7 +46,20 @@ object GestureConfig {
         "pose:puno" to "✊ Puño (mantener)",
     )
 
+    val FACE = listOf(
+        "cara:boca" to "😮 Abrir la boca",
+        "cara:cejas" to "🤨 Levantar las cejas",
+        "cara:sonrisa" to "😁 Sonreír",
+        "cara:guino_izq" to "😉 Guiñar el ojo izquierdo",
+        "cara:guino_der" to "😉 Guiñar el ojo derecho",
+        "cara:izquierda" to "⬅️ Girar la cabeza a la izquierda",
+        "cara:derecha" to "➡️ Girar la cabeza a la derecha",
+    )
+
     private val DEFAULTS = mapOf(
+        "cara:boca" to Action.SWIPE_UP,
+        "cara:cejas" to Action.SWIPE_DOWN,
+        "cara:izquierda" to Action.BACK,
         "mov:arriba" to Action.SWIPE_UP,
         "mov:abajo" to Action.SWIPE_DOWN,
         "mov:izquierda" to Action.SWIPE_LEFT,

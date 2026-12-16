@@ -17,10 +17,20 @@ En **✏️ Cambiar gestos y grabar mis poses** puedes elegir qué hace cada ges
 (deslizar, Atrás, Inicio, volumen, música, doble toque, captura…) y grabar
 poses propias (✌️, 👍, ☝️, 🤟…). Todo se guarda en el celular, sin reinstalar.
 
+## Modo cara 🙂
+
+En la pantalla principal elige **Controlar con: 🙂 Cara**. Gestos:
+abrir la boca, levantar las cejas, sonreír, guiñar un ojo (izquierdo/derecho)
+y girar la cabeza (izquierda/derecha). Por defecto: boca → siguiente,
+cejas → anterior, girar a la izquierda → Atrás. Se cambian en "Mis gestos".
+
+**👀 Probar detección** muestra la cámara y en vivo lo que la app detecta.
+
 ## De dónde sale la detección
 
 La app usa [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker)
-de Google (Apache 2.0), que marca 21 puntos de la mano en cada imagen de la cámara.
+de Google (Apache 2.0), que marca 21 puntos de la mano en cada imagen de la cámara, y
+[MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) para la cara.
 La interpretación de movimientos, poses y pellizco está en este repositorio.
 
 ## Instalar

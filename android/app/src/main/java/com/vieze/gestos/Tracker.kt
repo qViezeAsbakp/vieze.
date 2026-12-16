@@ -17,33 +17,46 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.google.mediapipe.framework.image.BitmapImageBuilder
+import com.google.mediapipe.framework.image.MPImage
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
+import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
+enum class Mode { MANOS, CARA }
+
+/** Lo que se ve de la cara en un cuadro. Coordenadas sin espejo (como te ve otra persona). */
+class FaceData(val landmarks: List<P>, val shapes: Map<String, Float>) {
+    fun shape(name: String) = shapes[name] ?: 0f
+}
+
 /**
- * Cámara frontal + detector de manos de MediaPipe.
- * Llama a [onHand] con los 21 puntos (ya en espejo) o null si no hay mano.
+ * Cámara frontal + detector de MediaPipe (manos o cara).
+ * Manos: puntos en espejo (tu derecha = derecha). Cara: sin espejo.
  */
-class HandTracker(
+class Tracker(
     private val ctx: Context,
     private val owner: LifecycleOwner,
+    val mode: Mode,
     private val preview: PreviewView? = null,
     private val shouldProcess: () -> Boolean = { true },
     private val onError: (String) -> Unit,
-    private val onHand: (List<P>?, Long) -> Unit,
+    private val onHand: (List<P>?, Long) -> Unit = { _, _ -> },
+    private val onFace: (FaceData?, Long) -> Unit = { _, _ -> },
 ) {
+    private interface Detector { fun detect(img: MPImage, ts: Long); fun close() }
+
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
-    private var landmarker: HandLandmarker? = null
+    private var detector: Detector? = null
     private var provider: ProcessCameraProvider? = null
     private var lastTs = 0L
     @Volatile private var closed = false
 
     fun start() {
-        executor.execute { setupLandmarker() }
+        executor.execute { setupDetector() }
         val future = ProcessCameraProvider.getInstance(ctx)
         future.addListener({
             if (closed) return@addListener
@@ -76,32 +89,65 @@ class HandTracker(
         }, ContextCompat.getMainExecutor(ctx))
     }
 
-    private fun setupLandmarker() {
-        fun build(delegate: Delegate): HandLandmarker {
-            val base = BaseOptions.builder()
-                .setModelAssetPath("hand_landmarker.task")
-                .setDelegate(delegate)
-                .build()
-            val opts = HandLandmarker.HandLandmarkerOptions.builder()
-                .setBaseOptions(base)
-                .setNumHands(1)
-                .setMinHandDetectionConfidence(0.55f)
-                .setMinHandPresenceConfidence(0.55f)
-                .setMinTrackingConfidence(0.5f)
-                .setRunningMode(RunningMode.LIVE_STREAM)
-                .setResultListener { result, _ ->
-                    val hand = result.landmarks().firstOrNull()?.map { P(it.x(), it.y()) }
-                    onHand(hand, SystemClock.uptimeMillis())
-                }
-                .setErrorListener { e -> Log.e(TAG, "MediaPipe", e) }
-                .build()
-            return HandLandmarker.createFromOptions(ctx, opts)
+    private fun base(model: String, delegate: Delegate) =
+        BaseOptions.builder().setModelAssetPath(model).setDelegate(delegate).build()
+
+    private fun build(delegate: Delegate): Detector = when (mode) {
+        Mode.MANOS -> {
+            val lm = HandLandmarker.createFromOptions(
+                ctx, HandLandmarker.HandLandmarkerOptions.builder()
+                    .setBaseOptions(base("hand_landmarker.task", delegate))
+                    .setNumHands(1)
+                    .setMinHandDetectionConfidence(0.55f)
+                    .setMinHandPresenceConfidence(0.55f)
+                    .setMinTrackingConfidence(0.5f)
+                    .setRunningMode(RunningMode.LIVE_STREAM)
+                    .setResultListener { r, _ ->
+                        onHand(r.landmarks().firstOrNull()?.map { P(it.x(), it.y()) }, SystemClock.uptimeMillis())
+                    }
+                    .setErrorListener { e -> Log.e(TAG, "MediaPipe", e) }
+                    .build()
+            )
+            object : Detector {
+                override fun detect(img: MPImage, ts: Long) = lm.detectAsync(img, ts)
+                override fun close() = lm.close()
+            }
         }
-        landmarker = try { build(Delegate.GPU) } catch (e: Throwable) {
+        Mode.CARA -> {
+            val fl = FaceLandmarker.createFromOptions(
+                ctx, FaceLandmarker.FaceLandmarkerOptions.builder()
+                    .setBaseOptions(base("face_landmarker.task", delegate))
+                    .setNumFaces(1)
+                    .setMinFaceDetectionConfidence(0.5f)
+                    .setMinFacePresenceConfidence(0.5f)
+                    .setMinTrackingConfidence(0.5f)
+                    .setOutputFaceBlendshapes(true)
+                    .setRunningMode(RunningMode.LIVE_STREAM)
+                    .setResultListener { r, _ ->
+                        val pts = r.faceLandmarks().firstOrNull()
+                        val data = if (pts == null) null else {
+                            val shapes = r.faceBlendshapes().orElse(null)?.firstOrNull()
+                                ?.associate { it.categoryName() to it.score() } ?: emptyMap()
+                            FaceData(pts.map { P(it.x(), it.y()) }, shapes)
+                        }
+                        onFace(data, SystemClock.uptimeMillis())
+                    }
+                    .setErrorListener { e -> Log.e(TAG, "MediaPipe", e) }
+                    .build()
+            )
+            object : Detector {
+                override fun detect(img: MPImage, ts: Long) = fl.detectAsync(img, ts)
+                override fun close() = fl.close()
+            }
+        }
+    }
+
+    private fun setupDetector() {
+        detector = try { build(Delegate.GPU) } catch (e: Throwable) {
             Log.w(TAG, "GPU no disponible, usando CPU", e)
             try { build(Delegate.CPU) } catch (e2: Throwable) {
                 Log.e(TAG, "No se pudo cargar el detector", e2)
-                onError("No se pudo cargar el detector de manos.")
+                onError(if (mode == Mode.CARA) "No se pudo cargar el detector de cara." else "No se pudo cargar el detector de manos.")
                 null
             }
         }
@@ -109,19 +155,19 @@ class HandTracker(
 
     private fun analyze(image: ImageProxy) {
         image.use { img ->
-            val lm = landmarker ?: return
+            val det = detector ?: return
             if (closed || !shouldProcess()) return
             val bmp = img.toBitmap()
             val m = Matrix().apply {
                 postRotate(img.imageInfo.rotationDegrees.toFloat())
-                postScale(-1f, 1f) // espejo: tu derecha = derecha en la imagen
+                if (mode == Mode.MANOS) postScale(-1f, 1f) // espejo: tu derecha = derecha en la imagen
             }
             val upright = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, false)
             var ts = SystemClock.uptimeMillis()
             if (ts <= lastTs) ts = lastTs + 1
             lastTs = ts
             try {
-                lm.detectAsync(BitmapImageBuilder(upright).build(), ts)
+                det.detect(BitmapImageBuilder(upright).build(), ts)
             } catch (e: Exception) {
                 Log.w(TAG, "detectAsync", e)
             }
@@ -131,7 +177,7 @@ class HandTracker(
     fun stop() {
         closed = true
         try { provider?.unbindAll() } catch (_: Exception) { }
-        executor.execute { landmarker?.close(); landmarker = null }
+        executor.execute { detector?.close(); detector = null }
         executor.shutdown()
     }
 

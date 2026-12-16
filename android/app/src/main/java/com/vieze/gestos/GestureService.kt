@@ -30,8 +30,9 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
 
     private lateinit var prefs: SharedPreferences
     private val main = Handler(Looper.getMainLooper())
-    private var tracker: HandTracker? = null
+    private var tracker: Tracker? = null
     private val detector = GestureDetector()
+    private val faceDetector = FaceGestureDetector()
     private val pinch = PinchTracker()
     @Volatile private var pinchEnabled = true
     @Volatile private var actions: Map<String, Action> = emptyMap()
@@ -50,11 +51,12 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
 
     private fun loadConfig() {
         detector.sensitivity = Prefs.sensitivity(prefs)
+        faceDetector.sensitivity = Prefs.sensitivity(prefs)
         pinchEnabled = Prefs.pinch(prefs)
         actions = GestureConfig.actions(prefs)
         val poses = GestureConfig.poses(prefs)
         detector.customPoses = poses.map { it.fingers }.toSet()
-        names = GestureConfig.MOVEMENTS.toMap() + poses.associate { "pose:${it.fingers}" to it.name }
+        names = GestureConfig.MOVEMENTS.toMap() + GestureConfig.FACE.toMap() + poses.associate { "pose:${it.fingers}" to it.name }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -81,14 +83,34 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
             paused = false
             lastError = null
             notifyState()
-            tracker = HandTracker(
-                this, this,
-                shouldProcess = { power.isInteractive }, // pantalla apagada: no hacer nada
-                onError = { msg -> main.post { lastError = msg; stopSelf() } },
-                onHand = { hand, t -> onHand(hand, t) },
-            ).also { it.start() }
+            startTracker()
         }
         return START_STICKY
+    }
+
+    private fun startTracker() {
+        tracker?.stop()
+        detector.lost(); faceDetector.lost()
+        tracker = Tracker(
+            this, this, Prefs.mode(prefs),
+            shouldProcess = { power.isInteractive }, // pantalla apagada: no hacer nada
+            onError = { msg -> main.post { lastError = msg; stopSelf() } },
+            onHand = { hand, t -> onHand(hand, t) },
+            onFace = { face, t -> onFace(face, t) },
+        ).also { it.start() }
+        notifyState()
+    }
+
+    private fun onFace(face: FaceData?, now: Long) {
+        if (face == null) {
+            faceDetector.lost()
+            if (handVisible && now - lastHandSeen > 400) { handVisible = false; main.post { notifyState() } }
+            return
+        }
+        lastHandSeen = now
+        if (!handVisible) { handVisible = true; main.post { notifyState() } }
+        val id = faceDetector.update(face, now) ?: return
+        main.post { handle(id) }
     }
 
     private fun onHand(hand: List<P>?, now: Long) {
@@ -195,7 +217,8 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
         val title = when {
             paused -> "En pausa"
             !ControlAccessibilityService.isActive -> "Falta activar la accesibilidad"
-            handVisible -> "Mano detectada ✋"
+            handVisible -> if (Prefs.mode(prefs) == Mode.CARA) "Cara detectada 🙂" else "Mano detectada ✋"
+            Prefs.mode(prefs) == Mode.CARA -> "Gestos con la cara activos"
             else -> "Gestos activos · muestra tu mano"
         }
         return NotificationCompat.Builder(this, CHANNEL)
@@ -220,7 +243,10 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
         listeners.forEach { it() }
     }
 
-    override fun onSharedPreferenceChanged(p: SharedPreferences, key: String?) = loadConfig()
+    override fun onSharedPreferenceChanged(p: SharedPreferences, key: String?) {
+        loadConfig()
+        if (key == "mode" && running && tracker?.mode != Prefs.mode(p)) startTracker()
+    }
 
     override fun onDestroy() {
         running = false

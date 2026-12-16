@@ -34,15 +34,25 @@ class GesturesActivity : Activity() {
         root.addSpaced(Ui.text(this, "Mis gestos", 26f, bold = true))
         root.addSpaced(Ui.text(this, "Toca un gesto para elegir qué hace. Se guarda al instante, aunque la app esté funcionando.", 15f, Ui.MUTED))
 
-        val moves = Ui.card(this, Ui.text(this, "Movimientos (mano abierta)", 17f, bold = true))
+        val moves = Ui.card(this, Ui.text(this, "Gestos con la mano (modo ✋ Manos)", 17f, bold = true))
         GestureConfig.MOVEMENTS.forEach { (id, name) ->
             moves.addView(row(name, actions[id] ?: Action.NONE) { pickAction(id, name) })
         }
         root.addSpaced(moves)
 
+        val face = Ui.card(
+            this,
+            Ui.text(this, "Gestos con la cara (modo 🙂 Cara)", 17f, bold = true),
+            Ui.text(this, "Se usan cuando eliges el modo Cara en la pantalla principal.", 14f, Ui.MUTED)
+        )
+        GestureConfig.FACE.forEach { (id, name) ->
+            face.addView(row(name, actions[id] ?: Action.NONE) { pickAction(id, name) })
+        }
+        root.addSpaced(face)
+
         val custom = Ui.card(
             this,
-            Ui.text(this, "Mis poses", 17f, bold = true),
+            Ui.text(this, "Mis poses de la mano", 17f, bold = true),
             Ui.text(this, "Graba poses con tu mano (✌️, 👍, ☝️, 🤟…). Mantenlas quietas medio segundo para activarlas.", 14f, Ui.MUTED)
         )
         if (poses.isEmpty()) custom.addView(Ui.text(this, "Todavía no tienes poses grabadas.", 14f, Ui.MUTED))

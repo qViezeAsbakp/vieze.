@@ -22,7 +22,7 @@ import com.vieze.gestos.Ui.addSpaced
  */
 class RecordPoseActivity : ComponentActivity() {
 
-    private var tracker: HandTracker? = null
+    private var tracker: Tracker? = null
     private lateinit var status: TextView
     private lateinit var detail: TextView
     private var candidate: String? = null
@@ -139,8 +139,8 @@ class RecordPoseActivity : ComponentActivity() {
         tracker = newTracker().also { it.start() }
     }
 
-    private fun newTracker() = HandTracker(
-        this, this, previewView,
+    private fun newTracker() = Tracker(
+        this, this, Mode.MANOS, previewView,
         onError = { msg -> runOnUiThread { status.text = "⚠️ $msg" } },
         onHand = { hand, t -> runOnUiThread { onHand(hand, t) } },
     )

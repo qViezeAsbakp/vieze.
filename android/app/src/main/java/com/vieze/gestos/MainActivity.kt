@@ -40,6 +40,13 @@ class MainActivity : Activity() {
     private lateinit var accBtn: Button
     private lateinit var startBtn: Button
     private lateinit var stateText: TextView
+    private lateinit var modeText: TextView
+    private lateinit var modeButtons: Pair<Button, Button>
+
+    private fun setMode(m: Mode) {
+        prefs.edit().putString("mode", m.name).apply()
+        updateUi()
+    }
     private val prefs by lazy { Prefs.get(this) }
     private val refresh: () -> Unit = { runOnUiThread { updateUi() } }
 
@@ -117,9 +124,26 @@ class MainActivity : Activity() {
         startBtn = button("▶  Iniciar control por gestos", primary = true) { toggleService() }.apply { textSize = 18f }
         add(cardView(stateText, startBtn))
 
+        // Modo
+        modeText = text("", 15f)
+        val manosBtn = button("✋  Manos") { setMode(Mode.MANOS) }
+        val caraBtn = button("🙂  Cara") { setMode(Mode.CARA) }
+        modeButtons = manosBtn to caraBtn
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(manosBtn, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
+            addView(caraBtn, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6) })
+        }
+        add(cardView(
+            text("Controlar con", 17f, bold = true), modeRow, modeText,
+            button("👀  Probar detección (ver qué detecta)") {
+                startActivity(Intent(this, TestActivity::class.java))
+            }
+        ))
+
         // Gestos
         add(cardView(
-            text("Gestos", 17f, bold = true),
+            text("Gestos con la mano", 17f, bold = true),
             text(
                 "⬆️ ⬇️  Mano arriba / abajo → deslizar (siguiente / anterior)\n" +
                 "⬅️ ➡️  Mano a un lado → pasar página\n" +
@@ -189,6 +213,21 @@ class MainActivity : Activity() {
     }
 
     private fun updateUi() {
+        val mode = Prefs.mode(prefs)
+        fun paint(b: Button, on: Boolean) {
+            b.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(if (on) accent else Color.parseColor("#2A3142"))
+            }
+        }
+        paint(modeButtons.first, mode == Mode.MANOS)
+        paint(modeButtons.second, mode == Mode.CARA)
+        modeText.text = if (mode == Mode.CARA)
+            "😮 Boca abierta → siguiente · 🤨 Cejas arriba → anterior · ⬅️ Girar la cabeza → Atrás. Cámbialos en \"Mis gestos\"."
+        else
+            "Mueve la mano, pellizca y arrastra, o usa tus poses."
+        modeText.setTextColor(muted)
+
         val cam = hasCamera()
         camStatus.text = if (cam) "✅ Permiso concedido" else "❌ Falta el permiso"
         camStatus.setTextColor(if (cam) okColor else errColor)
