@@ -10,11 +10,18 @@ apps (lector de manga, Reels, TikTok…) con gestos de la mano.
 | ⬅️ ➡️ Mano a un lado | deslizar a un lado (pasar página) |
 | 🔙 Echar la mano hacia atrás | botón **Atrás** |
 | 🫸 Empujar hacia la cámara | tocar el centro (pausar video) |
+| 🤏 Juntar pulgar e índice y mover | arrastra la pantalla en tiempo real, como con el dedo |
 | ✊ Puño ~0,5 s | pausar / reanudar los gestos |
 
 En **✏️ Cambiar gestos y grabar mis poses** puedes elegir qué hace cada gesto
 (deslizar, Atrás, Inicio, volumen, música, doble toque, captura…) y grabar
 poses propias (✌️, 👍, ☝️, 🤟…). Todo se guarda en el celular, sin reinstalar.
+
+## De dónde sale la detección
+
+La app usa [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker)
+de Google (Apache 2.0), que marca 21 puntos de la mano en cada imagen de la cámara.
+La interpretación de movimientos, poses y pellizco está en este repositorio.
 
 ## Instalar
 

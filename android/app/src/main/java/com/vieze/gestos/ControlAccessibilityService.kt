@@ -76,7 +76,62 @@ class ControlAccessibilityService : AccessibilityService() {
         }
     }
 
+    // ---------- Arrastre continuo (pellizcar y arrastrar) ----------
+
+    private val dragCb = object : GestureResultCallback() {
+        override fun onCompleted(d: GestureDescription?) { dragBusy = false; dragStep() }
+        override fun onCancelled(d: GestureDescription?) { dragBusy = false; dragStroke = null; dragActive = false }
+    }
+    private var dragActive = false
+    private var dragEnding = false
+    private var dragBusy = false
+    private var dragStroke: GestureDescription.StrokeDescription? = null
+    private var curX = 0f; private var curY = 0f
+    private var tgtX = 0f; private var tgtY = 0f
+    private var originX = 0f; private var originY = 0f
+
+    /** Empieza a "apoyar el dedo" en el centro de la pantalla. */
+    fun dragBegin() {
+        val dm = resources.displayMetrics
+        originX = dm.widthPixels / 2f; originY = dm.heightPixels / 2f
+        curX = originX; curY = originY; tgtX = originX; tgtY = originY
+        dragStroke = null; dragEnding = false; dragActive = true
+        if (!dragBusy) dragStep()
+    }
+
+    /** Mueve el "dedo" según el desplazamiento de la mano (fracción de la imagen). */
+    fun dragMove(dx: Float, dy: Float, gain: Float) {
+        if (!dragActive) return
+        val dm = resources.displayMetrics
+        val m = dm.density * 8
+        tgtX = (originX + dx * dm.widthPixels * gain).coerceIn(m, dm.widthPixels - m)
+        tgtY = (originY + dy * dm.heightPixels * gain).coerceIn(m, dm.heightPixels - m)
+    }
+
+    /** Levanta el "dedo". */
+    fun dragEnd() { if (dragActive) dragEnding = true }
+
+    private fun dragStep() {
+        if (!dragActive || dragBusy) return
+        val path = Path().apply { moveTo(curX, curY); lineTo(tgtX, tgtY) }
+        val keep = !dragEnding
+        val prev = dragStroke
+        val stroke = try {
+            if (prev == null) GestureDescription.StrokeDescription(path, 0, SEGMENT_MS, keep)
+            else prev.continueStroke(path, 0, SEGMENT_MS, keep)
+        } catch (e: Exception) { dragActive = false; dragStroke = null; return }
+        curX = tgtX; curY = tgtY
+        dragStroke = if (keep) stroke else null
+        if (!keep) dragActive = false
+        dragBusy = true
+        if (!dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), dragCb, null)) {
+            dragBusy = false; dragActive = false; dragStroke = null
+        }
+    }
+
     companion object {
+        private const val SEGMENT_MS = 35L
+
         @Volatile var instance: ControlAccessibilityService? = null
             private set
         val isActive get() = instance != null

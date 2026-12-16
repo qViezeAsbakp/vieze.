@@ -32,6 +32,8 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
     private val main = Handler(Looper.getMainLooper())
     private var tracker: HandTracker? = null
     private val detector = GestureDetector()
+    private val pinch = PinchTracker()
+    @Volatile private var pinchEnabled = true
     @Volatile private var actions: Map<String, Action> = emptyMap()
     private var names: Map<String, String> = emptyMap()
     private var lastHandSeen = 0L
@@ -48,6 +50,7 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
 
     private fun loadConfig() {
         detector.sensitivity = Prefs.sensitivity(prefs)
+        pinchEnabled = Prefs.pinch(prefs)
         actions = GestureConfig.actions(prefs)
         val poses = GestureConfig.poses(prefs)
         detector.customPoses = poses.map { it.fingers }.toSet()
@@ -91,11 +94,17 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
     private fun onHand(hand: List<P>?, now: Long) {
         if (hand == null) {
             detector.lost()
+            pinch.reset()?.let { ev -> main.post { handlePinch(ev) } }
             if (handVisible && now - lastHandSeen > 400) { handVisible = false; main.post { notifyState() } }
             return
         }
         lastHandSeen = now
         if (!handVisible) { handVisible = true; main.post { notifyState() } }
+        if (pinchEnabled) {
+            val ev = pinch.update(hand)
+            if (ev != null) main.post { handlePinch(ev) }
+            if (pinch.pinching || ev is PinchTracker.Event.End) { detector.lost(); return }
+        }
         val id = detector.update(hand, now) ?: return
         main.post { handle(id) }
     }
@@ -114,6 +123,21 @@ class GestureService : LifecycleService(), SharedPreferences.OnSharedPreferenceC
         lastGesture = if (ok) "$name → ${action.label}" else "$name (activa la accesibilidad)"
         if (ok) vibrate(1)
         notifyState()
+    }
+
+    private fun handlePinch(ev: PinchTracker.Event) {
+        val acc = ControlAccessibilityService.instance
+        when (ev) {
+            is PinchTracker.Event.Start -> {
+                if (paused || acc == null) return
+                acc.dragBegin()
+                vibrate(1)
+                lastGesture = "🤏 Arrastrando…"
+                notifyState()
+            }
+            is PinchTracker.Event.Move -> acc?.dragMove(ev.dx, ev.dy, 1.6f * Prefs.sensitivity(prefs))
+            is PinchTracker.Event.End -> acc?.dragEnd()
+        }
     }
 
     private fun setPaused(p: Boolean) {

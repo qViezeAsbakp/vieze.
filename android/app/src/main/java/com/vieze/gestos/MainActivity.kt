@@ -125,6 +125,7 @@ class MainActivity : Activity() {
                 "⬅️ ➡️  Mano a un lado → pasar página\n" +
                 "🔙  Echa la mano hacia atrás → Atrás\n" +
                 "✊  Puño medio segundo → pausar / reanudar\n" +
+                "🤏  Junta pulgar e índice y mueve la mano → arrastra la pantalla como con el dedo\n" +
                 "✌️  ¡Y tus propias poses!",
                 15f
             ),
@@ -156,7 +157,12 @@ class MainActivity : Activity() {
             isChecked = Prefs.vibrate(prefs)
             setOnCheckedChangeListener { _: CompoundButton, c: Boolean -> prefs.edit().putBoolean("vibrate", c).apply() }
         }
-        add(cardView(text("Ajustes", 17f, bold = true), sensLabel, seek, vib))
+        val pinchSw = Switch(this).apply {
+            text = "🤏 Pellizcar y arrastrar"; textSize = 15f; setTextColor(Color.WHITE)
+            isChecked = Prefs.pinch(prefs)
+            setOnCheckedChangeListener { _: CompoundButton, c: Boolean -> prefs.edit().putBoolean("pinch", c).apply() }
+        }
+        add(cardView(text("Ajustes", 17f, bold = true), sensLabel, seek, pinchSw, vib))
 
         setContentView(ScrollView(this).apply { setBackgroundColor(bg); addView(root) })
     }
