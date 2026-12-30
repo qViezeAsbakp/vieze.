@@ -15,8 +15,8 @@ Todo esta en metros.
 """
 import bpy
 import bmesh
-from math import cos, sin, pi
-from mathutils import Vector
+from math import cos, sin, pi, radians
+from mathutils import Quaternion, Vector
 
 COL = "ChicaCuernos"
 V = Vector
@@ -116,13 +116,12 @@ def anillo(cx, cy, z, rx, ry, n=8, giro=None):
 
 
 # ------------------------------------------------------------------- esqueleto
-TRENZA = [(.09, .07, 1.57), (.13, .12, 1.50), (.15, .15, 1.41), (.16, .17, 1.32),
-          (.17, .18, 1.23), (.17, .185, 1.14), (.17, .19, 1.03)]
-COLA = [(0, .07, 1.09), (0, .17, 1.03), (0, .25, .94), (0, .31, .84),
-        (0, .36, .74), (0, .39, .63), (0, .40, .50)]
-HOMBRO, CODO, MUNECA = V((.095, .01, 1.385)), V((.235, .02, 1.225)), V((.37, 0, 1.07))
-MANO = MUNECA + (MUNECA - CODO).normalized() * .115
-CADERA, RODILLA, TOBILLO = V((.075, 0, 1.03)), V((.085, -.008, .65)), V((.120, .015, .09))
+# Trenza izquierda (la derecha es su espejo): nudo grande, 5 bloques y punta.
+TRENZA = [(.055, .070, 1.535), (.120, .120, 1.475), (.135, .150, 1.405), (.142, .165, 1.337),
+          (.150, .175, 1.269), (.158, .185, 1.201), (.168, .200, 1.133), (.190, .240, 1.000)]
+HOMBRO, CODO, MUNECA = V((.095, .01, 1.385)), V((.235, .02, 1.225)), V((.384, -.002, 1.054))
+MANO = MUNECA + (MUNECA - CODO).normalized() * .085
+CADERA, RODILLA, TOBILLO = V((.080, 0, 1.03)), V((.098, -.008, .65)), V((.132, .015, .10))
 
 
 def crear_rig(col):
@@ -157,10 +156,10 @@ def crear_rig(col):
         hueso("hand" + lado, m(MUNECA), m(MANO), "forearm" + lado)
         hueso("thigh" + lado, m(CADERA), m(RODILLA), "hips")
         hueso("shin" + lado, m(RODILLA), m(TOBILLO), "thigh" + lado)
-        hueso("foot" + lado, m(TOBILLO), m(V((.123, -.13, .03))), "shin" + lado)
-    for base, camino, padre in (("braid", TRENZA, "head"), ("tail", COLA, "hips")):
-        for i, (a, b) in enumerate(zip(camino, camino[1:]), 1):
-            padre = hueso(f"{base}_{i:02d}", a, b, padre)
+        hueso("foot" + lado, m(TOBILLO), m(V((.135, -.15, .03))), "shin" + lado)
+        for i, (a, b) in enumerate(zip(TRENZA, TRENZA[1:]), 1):
+            padre = "head" if i == 1 else f"braid_{i-1:02d}{lado}"
+            hueso(f"braid_{i:02d}{lado}", m(V(a)), m(V(b)), padre)
     bpy.ops.object.mode_set(mode='OBJECT')
     rig.show_in_front = True
     return rig
@@ -170,95 +169,113 @@ def crear_rig(col):
 def cabeza():
     p = Pieza("Cabeza")
     h = {"head": 1}
-    # Contorno de la cara (mitad derecha de la imagen); el centro es la nariz.
-    c = [(0, 1.470), (.030, 1.482), (.066, 1.525), (.078, 1.580), (.070, 1.640), (.035, 1.675)]
-    cont = c + [(0, 1.680)] + [(-x, z) for x, z in reversed(c[1:])]
+    # Media cara, de la barbilla a la frente. Por debajo de la linea de la nariz
+    # las caras salen en abanico; por encima hay dos filas lisas para los ojos.
+    c = [(0, 1.484), (.038, 1.508), (.060, 1.534), (.067, 1.554), (.068, 1.574),
+         (.068, 1.614), (.050, 1.664), (0, 1.672)]
+    cont = c + [(-x, z) for x, z in reversed(c[1:-1])]
+    n = len(cont)
 
-    def corte(y, k, dz=0.0):
-        return [(x * k, y, 1.58 + (z - 1.58) * k + dz) for x, z in cont]
-    p.loft([([(0, -.108, 1.555)], h), (corte(-.090, .88), h), (corte(-.050, 1.0), h),
-            (corte(.030, 1.02, .01), h), (corte(.085, .75, .02), h)])
+    def corte(k, y0, curva):
+        return [(x * k, y0 + curva * abs(x), 1.58 + (z - 1.58) * k) for x, z in cont]
+    base = len(p.v)
+    p.loft([(corte(1, -.101, .34), h), (corte(1.10, -.030, 0), h),
+            (corte(1.10, .040, 0), h), (corte(.80, .090, 0), h)])
+    p.f.remove(tuple(range(base, base + n)))            # cambia la tapa por la cara
+    nariz, entrecejo = len(p.v), len(p.v) + 1
+    p.v += [V((0, -.110, 1.560)), V((0, -.108, 1.614))]
+    p.w += [h, h]
+    for lado in ([0, 1, 2, 3, 4, 5, 6, 7], [0, 13, 12, 11, 10, 9, 8, 7]):
+        for a, b in zip(lado[:4], lado[1:5]):
+            p.f.append((nariz, a, b))
+        p.f.append((nariz, lado[4], lado[5], entrecejo))
+        p.f.append((entrecejo, lado[5], lado[6], lado[7]))
     p.loft([(anillo(0, .005, 1.375, .042, .036, 6), {"chest": 1}),
             (anillo(0, .000, 1.430, .031, .030, 6), {"neck": 1}),
-            (anillo(0, .000, 1.500, .031, .030, 6), {"head": 1})])
+            (anillo(0, .000, 1.510, .031, .030, 6), {"head": 1})])
     return p
 
 
 def pelo():
     p = Pieza("Pelo")
     h = {"head": 1}
-    # Casco: arcos de delante hacia atras.
-    arco = [(-.090, 1.50), (-.100, 1.57), (-.088, 1.645), (-.045, 1.695), (0, 1.708),
-            (.045, 1.695), (.088, 1.645), (.100, 1.57), (.090, 1.50)]
+    # Placa frontal de una pieza: pico central, dos huecos para los ojos, paneles
+    # hasta la barbilla y una punta exterior sobre cada oreja. Cada mitad es plana,
+    # asi que basta un n-gon por lado y queda un unico pliegue en el centro.
+    m = [(0, 1.708), (.026, 1.706), (.058, 1.690), (.082, 1.642), (.112, 1.556), (.092, 1.572),
+         (.096, 1.528), (.088, 1.488), (.036, 1.466), (.054, 1.518), (.064, 1.560),
+         (.063, 1.600), (.036, 1.640), (.024, 1.598), (.013, 1.586), (0, 1.578)]
+    borde = m + [(-x, z) for x, z in reversed(m[1:-1])]
+    n, u = len(borde), len(m) - 1
 
-    def casco(y, k, dz):
-        return ([(x * k, y, 1.58 + (z - 1.58) * k + dz) for x, z in arco], h)
-    p.loft([casco(-.045, .97, 0), casco(.010, 1.03, 0), casco(.075, 1.0, -.005),
-            casco(.120, .72, -.01)])
+    def y(x, z):
+        return -.124 + .36 * abs(x) + .20 * (z - 1.56)
+    p.v += [V((x, y(x, z), z)) for x, z in borde]
+    p.v += [V((x * .985, y(x, z) + .012, z)) for x, z in borde]
+    p.w += [h] * (2 * n)
+    der, izq = list(range(u + 1)), list(range(u, n)) + [0]
+    p.f += [tuple(der), tuple(izq), tuple(i + n for i in der), tuple(i + n for i in izq)]
+    p.f += [(i, (i + 1) % n, (i + 1) % n + n, i + n) for i in range(n)]
+    # Casco por detras de la placa.
+    arco = [(-.078, 1.495), (-.096, 1.570), (-.084, 1.640), (-.056, 1.688), (0, 1.704),
+            (.056, 1.688), (.084, 1.640), (.096, 1.570), (.078, 1.495)]
 
-    def mechon(pts, anchos, grosor=.012):
-        r = [(a, grosor) if a else 0 for a in anchos]
-        p.tubo(pts, r, [h] * len(pts), n=4, ref=(0, 1, .25))
-    mechon([(0, -.030, 1.700), (0, -.085, 1.675), (.002, -.116, 1.625), (.006, -.122, 1.560)],
-           [.030, .036, .030, 0])
-    for s in (1, -1):
-        mechon([(s * .035, -.030, 1.696), (s * .046, -.083, 1.668), (s * .046, -.110, 1.625),
-                (s * .036, -.112, 1.580)], [.030, .036, .028, 0])
-        mechon([(s * .066, -.025, 1.675), (s * .084, -.066, 1.635), (s * .088, -.080, 1.560),
-                (s * .080, -.082, 1.500), (s * .066, -.084, 1.440)], [.026, .034, .030, .022, 0],
-               .016)
-        mechon([(s * .085, .000, 1.660), (s * .108, -.020, 1.610), (s * .122, -.026, 1.550)],
-               [.024, .024, 0], .018)
+    def casco(y0, k, dz):
+        return ([(x * k, y0, 1.58 + (z - 1.58) * k + dz) for x, z in arco], h)
+    p.loft([casco(-.082, .96, 0), casco(.010, 1.04, 0), casco(.075, 1.0, -.005),
+            casco(.115, .72, -.01)])
     return p
 
 
 def cuernos():
     p = Pieza("Cuernos")
-    for s in (1, -1):
+    for s in (1, -1):      # salen hacia fuera, suben y cierran hacia dentro y delante
         p.tubo([(s * x, y, z) for x, y, z in
-                [(.050, .015, 1.655), (.090, .012, 1.672), (.128, .008, 1.700),
-                 (.146, .002, 1.740), (.134, -.006, 1.778), (.100, -.014, 1.803)]],
-               [(.030, .030), (.036, .036), (.036, .036), (.031, .031), (.021, .021), (.006, .006)],
-               [{"head": 1}] * 6, n=6)
+                [(.058, .010, 1.648), (.100, .008, 1.658), (.130, .002, 1.682),
+                 (.142, -.012, 1.722), (.124, -.036, 1.764), (.078, -.066, 1.788)]],
+               [(.027, .027), (.031, .031), (.035, .035), (.036, .036), (.028, .028), (.007, .007)],
+               [{"head": 1}] * 6, n=8, giro=pi / 8)
     return p
 
 
 def orejas():
     p = Pieza("Orejas")
-    for s in (1, -1):
-        p.tubo([(s * .080, .015, 1.610), (s * .120, .012, 1.615), (s * .160, .008, 1.600),
-                (s * .190, .004, 1.575)],
-               [(.014, .010), (.026, .012), (.022, .010), 0], [{"head": 1}] * 4, n=4)
+    for s in (1, -1):      # bloques caidos, justo debajo de los cuernos
+        p.tubo([(s * .080, .012, 1.614), (s * .134, .006, 1.584), (s * .168, .002, 1.584)],
+               [(.030, .024), (.044, .028), (.016, .012)], [{"head": 1}] * 3, n=4, giro=pi / 4)
     return p
 
 
-def trenza():
-    p = Pieza("Trenza")
-    pts, rad, pes = [], [], []
-    for i, (a, b) in enumerate(zip(TRENZA[:5], TRENZA[1:6]), 1):
-        a, b, w = V(a), V(b), {f"braid_{i:02d}": 1}
-        k = 1 - .07 * i
-        union = {f"braid_{i-1:02d}": .5, f"braid_{i:02d}": .5} if i > 1 else {"head": 1}
-        pts += [a, a.lerp(b, .35), a.lerp(b, .75)]          # nudo + dos anillos anchos
-        rad += [(.032 * k, .029 * k), (.060 * k, .050 * k), (.052 * k, .044 * k)]
-        pes += [union, w, w]
-    a, b, w = V(TRENZA[5]), V(TRENZA[6]), {"braid_06": 1}
-    pts += [a, a.lerp(b, .25), a.lerp(b, .7), b + (b - a) * .15]  # mechon final
-    rad += [(.022, .021), (.056, .046), (.064, .050), (.034, .028)]
-    pes += [{"braid_05": .5, "braid_06": .5}, w, w, w]
-    p.tubo(pts, rad, pes, n=6)
-    return p
+def trenzas():
+    def una(p, lado, s):
+        P = [V((x * s, y, z)) for x, y, z in TRENZA]
+        b = lambda i: {f"braid_{i:02d}{lado}": 1}
+        p.tubo([P[0], P[0].lerp(P[1], .55), P[1] + (P[1] - P[0]) * .10],       # nudo
+               [(.044, .046), (.082, .066), (.056, .046)], [b(1)] * 3, n=4, giro=pi / 4)
+        for i in range(1, 6):              # bloques, girados de forma alterna
+            A, B = P[i], P[i + 1]
+            p.tubo([A.lerp(B, -.12), A.lerp(B, .22), A.lerp(B, .70), A.lerp(B, 1.06)],
+                   [(.034, .031), (.050, .044), (.049, .043), (.032, .029)],
+                   [b(i + 1)] * 4, n=8, giro=pi / 8 if i % 2 else 0)
+        A, B = P[6], P[7]
+        if s > 0:                          # punta izquierda: bloque hexagonal
+            p.tubo([A.lerp(B, -.08), A.lerp(B, .32), A.lerp(B, .72), A.lerp(B, 1.05)],
+                   [(.030, .026), (.082, .046), (.084, .048), (.044, .030)],
+                   [b(7)] * 4, n=4, giro=pi / 4)
+        else:                              # punta derecha: brocha plana y curvada
+            t = (B - A).normalized()
+            lat = V((0, 1, 0)).cross(t).normalized()
+            prof = t.cross(lat).normalized()
 
-
-def cola():
-    p = Pieza("Cola")
-    pes = [{"hips": 1}] + [{f"tail_{i:02d}": .5, f"tail_{i+1:02d}": .5} for i in range(1, 6)]
-    fin = {"tail_06": 1}
-    a, b = V(COLA[5]), V(COLA[6])
-    p.tubo(COLA[:6] + [a.lerp(b, .3), a.lerp(b, .7), b + (b - a) * .25],
-           [(.026, .026), (.026, .026), (.025, .025), (.024, .024), (.023, .023), (.022, .022),
-            (.044, .036), (.036, .030), 0], pes + [fin] * 3, n=6, ref=(1, 0, 0))
-    return p
+            def corte(c, eje, ancho, g):
+                q = [c + eje * ancho * k / 2 for k in (-2, -1, 0, 1, 2)]
+                return ([v + prof * g for v in q] + [v - prof * g for v in reversed(q)], b(7))
+            fuera = lat if lat.x < 0 else -lat
+            p.loft([corte(A - t * .008, fuera, .026, .020),
+                    corte(A + t * .084, (fuera - t * .30).normalized(), .037, .020),
+                    corte(A + t * .118 + fuera * .050, (fuera * .45 - t).normalized(),
+                          .046, .012)])
+    return espejo(Pieza("Trenzas"), una)
 
 
 def torso():
@@ -275,8 +292,8 @@ def torso():
     def rect(y, a, z0, z1, b):
         return ([(-a, y, z0 + b), (-a + b, y, z0), (a - b, y, z0), (a, y, z0 + b),
                  (a, y, z1 - b), (a - b, y, z1), (-a + b, y, z1), (-a, y, z1 - b)], {"chest": 1})
-    p.loft([rect(-.030, .092, 1.285, 1.385, .012), rect(-.085, .088, 1.288, 1.375, .014),
-            rect(-.104, .072, 1.303, 1.360, .010)])
+    p.loft([rect(-.030, .094, 1.278, 1.392, .012), rect(-.085, .090, 1.280, 1.384, .014),
+            rect(-.104, .074, 1.296, 1.368, .010)])
     return p
 
 
@@ -285,7 +302,7 @@ def lazo():
     c = {"chest": 1}
     p.loft([(anillo(0, .004, 1.392, .066, .054), c), (anillo(0, .002, 1.418, .050, .046), c),
             (anillo(0, .002, 1.432, .043, .040), c)])
-    p.tubo([(0, -.050, 1.412), (0, -.072, 1.408), (0, -.080, 1.406)],
+    p.tubo([(0, -.050, 1.416), (0, -.072, 1.412), (0, -.080, 1.410)],
            [(.012, .012), (.013, .013), (.008, .008)], [c] * 3, n=4, ref=(0, 0, 1), giro=pi / 4)
     for s in (1, -1):
         p.tubo([(s * .006, -.068, 1.408), (s * .038, -.078, 1.418), (s * .060, -.076, 1.414)],
@@ -299,7 +316,7 @@ def falda():
     p = Pieza("Falda")
     h = {"hips": 1}
     p.loft([(anillo(0, .002, 1.188, .084, .064), h), (anillo(0, .003, 1.180, .090, .069), h),
-            (anillo(0, .004, 1.125, .134, .108), h), (anillo(0, .004, 1.115, .126, .100), h)])
+            (anillo(0, .004, 1.112, .144, .116), h), (anillo(0, .004, 1.108, .126, .098), h)])
     n = 24
 
     def tablas(z, rx, ry, prof):
@@ -307,9 +324,9 @@ def falda():
         return [(rx * (1 - prof * (k % 2)) * sin(2 * pi * k / n),
                  .004 - ry * (1 - prof * (k % 2)) * cos(2 * pi * k / n), z) for k in range(n)]
     # Baja por fuera y vuelve por dentro: malla cerrada con grosor.
-    p.loft([(tablas(1.135, .118, .092, 0), h), (tablas(1.122, .134, .108, .02), h),
+    p.loft([(tablas(1.135, .108, .082, 0), h), (tablas(1.122, .118, .091, .02), h),
             (tablas(.985, .222, .192, .10), h), (tablas(.985, .214, .184, .10), h),
-            (tablas(1.112, .124, .098, .02), h)])
+            (tablas(1.112, .110, .083, .02), h)])
     return p
 
 
@@ -323,37 +340,37 @@ def piernas():
     def una(p, lado, s):
         t, c = "thigh" + lado, "shin" + lado
         p.loft([(anillo(s * .062, .004, 1.075, .050, .062, 6), {"hips": 1}),
-                (anillo(s * .075, .002, 1.015, .069, .076, 6), {"hips": .4, t: .6}),
-                (anillo(s * .078, .000, .930, .068, .074, 6), {t: 1}),
-                (anillo(s * .084, -.004, .715, .046, .052, 6), {t: 1}),
-                (anillo(s * .085, -.008, .650, .044, .054, 6), {t: .5, c: .5}),
-                (anillo(s * .085, -.002, .590, .041, .048, 6), {c: 1}),
-                (anillo(s * .086, .004, .530, .040, .046, 6), {c: 1})])
+                (anillo(s * .083, .002, 1.015, .080, .086, 6), {"hips": .4, t: .6}),
+                (anillo(s * .087, .000, .930, .080, .084, 6), {t: 1}),
+                (anillo(s * .097, -.004, .715, .054, .060, 6), {t: 1}),
+                (anillo(s * .098, -.010, .650, .054, .066, 6), {t: .5, c: .5}),
+                (anillo(s * .099, -.002, .595, .049, .056, 6), {c: 1}),
+                (anillo(s * .100, .004, .530, .046, .052, 6), {c: 1})])
     return espejo(Pieza("Piernas"), una)
 
 
 def calentadores():
     def una(p, lado, s):
         c = {"shin" + lado: 1}
-        p.loft([(anillo(s * .085, .000, .592, .040, .046, 6), c),
-                (anillo(s * .085, .000, .600, .058, .066, 6), c),
-                (anillo(s * .091, .006, .515, .069, .078, 6), c),
-                (anillo(s * .104, .010, .335, .072, .080, 6), c),
-                (anillo(s * .120, .012, .085, .110, .122, 6), c),
-                (anillo(s * .120, .012, .095, .060, .070, 6), c)])
+        p.loft([(anillo(s * .099, .000, .588, .048, .054, 6), c),
+                (anillo(s * .099, .000, .600, .064, .072, 6), c),
+                (anillo(s * .104, .006, .515, .078, .086, 6), c),
+                (anillo(s * .117, .010, .335, .082, .090, 6), c),
+                (anillo(s * .134, .012, .085, .126, .134, 6), c),
+                (anillo(s * .134, .012, .097, .070, .080, 6), c)])
     return espejo(Pieza("Calentadores"), una)
 
 
 def zapatos():
     def una(p, lado, s):
-        f, x = {"foot" + lado: 1}, s * .122
+        f, x = {"foot" + lado: 1}, s * .135
 
         def seccion(y, a, alto, base=0.0):     # corte del pie visto de frente
             b = a * .68
             return ([(x - a, y, base), (x + a, y, base), (x + a, y, base + (alto - base) * .5),
                      (x + b, y, alto), (x - b, y, alto), (x - a, y, base + (alto - base) * .5)], f)
-        p.loft([seccion(.085, .040, .115), seccion(.060, .050, .150), seccion(-.030, .052, .145),
-                seccion(-.105, .060, .085), seccion(-.165, .056, .062), seccion(-.190, .038, .044)])
+        p.loft([seccion(.095, .046, .120), seccion(.068, .060, .160), seccion(-.040, .064, .155),
+                seccion(-.125, .074, .092), seccion(-.190, .068, .070), seccion(-.218, .046, .050)])
     return espejo(Pieza("Zapatos"), una)
 
 
@@ -362,12 +379,12 @@ def brazos():
         u, f = "upper_arm" + lado, "forearm" + lado
         m = lambda q: V((q.x * s, q.y, q.z))
         H, C, M = m(HOMBRO), m(CODO), m(MUNECA)
-        p.tubo([H.lerp(C, -.10), H.lerp(C, .10), H.lerp(C, .35), H.lerp(C, .80), C,
+        p.tubo([H.lerp(C, -.12), H.lerp(C, .06), H.lerp(C, .30), H.lerp(C, .80), C,
                 C.lerp(M, .20), C.lerp(M, .45)],
-               [(.034, .034), (.042, .042), (.036, .036), (.029, .029), (.029, .031),
-                (.027, .028), (.024, .024)],
+               [(.030, .030), (.044, .042), (.046, .043), (.038, .037), (.034, .035),
+                (.030, .030), (.024, .024)],
                [{"chest": .6, u: .4}, {"chest": .2, u: .8}, {u: 1}, {u: 1}, {u: .5, f: .5},
-                {f: 1}, {f: 1}], n=6)
+                {f: 1}, {f: 1}], n=8, giro=pi / 8)
     return espejo(Pieza("Brazos"), una)
 
 
@@ -376,10 +393,10 @@ def mangas():
         f = {"forearm" + lado: 1}
         m = lambda q: V((q.x * s, q.y, q.z))
         C, M = m(CODO), m(MUNECA)
-        p.tubo([C.lerp(M, .02), C.lerp(M, .06), C.lerp(M, .45), C.lerp(M, .98), C.lerp(M, 1.02),
-                C.lerp(M, .92)],
-               [(.036, .036), (.056, .054), (.070, .064), (.086, .076), (.072, .062),
-                (.036, .032)], [f] * 6, n=6)
+        # Estrecha en el codo, ancha en la muneca y con bisel antes de la mano.
+        p.tubo([C.lerp(M, -.06), C.lerp(M, .84), C.lerp(M, 1.00), C.lerp(M, 1.05)],
+               [(.056, .042), (.092, .056), (.058, .042), (.055, .039)], [f] * 4,
+               n=8, giro=pi / 8)
     return espejo(Pieza("Mangas"), una)
 
 
@@ -389,20 +406,16 @@ def manos():
         m = lambda q: V((q.x * s, q.y, q.z))
         C, M, F = m(CODO), m(MUNECA), m(MANO)
         frente = V((0, -1, 0))
-        # Manopla con las puntas curvadas hacia delante; el pulgar va aparte.
-        p.tubo([C.lerp(M, .85), M.lerp(F, .15), M.lerp(F, .55), M.lerp(F, .95) + frente * .010,
-                F + frente * .042],
-               [(.022, .020), (.034, .025), (.044, .029), (.039, .026), (.024, .015)],
-               [f, h, h, h, h], n=6)
-        lat = V((-s, 0, 0))
-        p.tubo([M.lerp(F, .25) + lat * .012, M.lerp(F, .50) + lat * .042 + frente * .012,
-                M.lerp(F, .75) + lat * .046 + frente * .026],
-               [(.013, .012), (.012, .011), (.006, .006)], [h] * 3, n=4)
+        # Manopla en bloque, sin dedos, con la punta doblada hacia delante.
+        p.tubo([C.lerp(M, .92), M.lerp(F, .12), M.lerp(F, .62), M.lerp(F, .98) + frente * .014,
+                M.lerp(F, 1.02) + frente * .050],
+               [(.030, .024), (.062, .043), (.064, .045), (.048, .036), (.034, .009)],
+               [f, h, h, h, h], n=8, giro=pi / 8)
     return espejo(Pieza("Manos"), una)
 
 
 # ------------------------------------------------------------------------ pose
-def posar(rig):
+def posar(rig, zapatos):
     esc = bpy.context.scene
     huesos = rig.pose.bones
 
@@ -425,12 +438,22 @@ def posar(rig):
         b.matrix = nuevo
         b.scale = (1, 1, 1)
 
-    for nombre, d in POSE:
+    for nombre, (der, cam, arriba), giro in POSE:
+        d = DERECHA * der + CAMARA * cam + V((0, 0, arriba))
         apuntar(nombre, d)
-    # Baja la cadera para que el pie de apoyo vuelva a tocar el suelo.
+        if giro:
+            bpy.context.view_layer.update()
+            b = huesos[nombre]
+            mat = b.matrix.copy()
+            q = Quaternion((b.tail - b.head).normalized(), radians(giro))
+            nuevo = (q @ mat.to_quaternion()).to_matrix().to_4x4()
+            nuevo.translation = mat.translation
+            b.matrix = nuevo
+            b.scale = (1, 1, 1)
+    # Mueve la cadera en vertical hasta que la suela mas baja toque el suelo (Z = 0).
     bpy.context.view_layer.update()
-    pie = huesos["foot.L"]
-    dz = pie.bone.head_local.z - pie.head.z
+    ev = zapatos.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    dz = -min((ev.matrix_world @ v.co).z for v in ev.data.vertices)
     cad = huesos["hips"]
     mat = cad.matrix.copy()
     mat.translation.z += dz
@@ -440,18 +463,27 @@ def posar(rig):
     esc.frame_set(20)
 
 
+# Pose escrita tal como se ve en la imagen de referencia:
+#   (hueso, (hacia la derecha de la imagen, hacia la camara, hacia arriba), giro propio)
 # El orden importa: primero los padres, luego los hijos.
+ANGULO = radians(-25)                       # desde donde mira la camara de la referencia
+DERECHA = V((cos(ANGULO), -sin(ANGULO), 0))
+CAMARA = V((-sin(ANGULO), -cos(ANGULO), 0))
 POSE = [
-    ("hips", (.06, .02, 1)), ("spine", (.10, .02, 1)), ("chest", (.06, .06, 1)),
-    ("neck", (-.02, -.08, 1)), ("head", (-.10, -.04, 1)),
-    ("upper_arm.R", (-.62, .10, -.78)), ("forearm.R", (-.10, -.42, .90)), ("hand.R", (.10, -.30, .95)),
-    ("upper_arm.L", (.62, .10, -.78)), ("forearm.L", (.16, -.42, .90)), ("hand.L", (-.05, -.30, .95)),
-    ("thigh.L", (.10, -.16, -1)), ("shin.L", (.10, .10, -1)), ("foot.L", (.05, -.92, -.37)),
-    ("thigh.R", (-.10, -.22, -1)), ("shin.R", (.02, .55, -1)), ("foot.R", (-.05, -.80, -.80)),
-    ("braid_01", (.8, .3, -.35)), ("braid_02", (.8, .2, -.55)), ("braid_03", (.85, .1, -.50)),
-    ("braid_04", (.9, 0, -.35)), ("braid_05", (.9, 0, -.35)), ("braid_06", (.7, 0, -.65)),
-    ("tail_01", (-.5, .8, .3)), ("tail_02", (-.8, .4, .3)), ("tail_03", (-1, -.1, .1)),
-    ("tail_04", (-1, -.2, .4)), ("tail_05", (-.45, -.1, 1)), ("tail_06", (.6, 0, .8)),
+    ("hips", (.15, 0, 1), 0), ("spine", (.24, 0, 1), 0), ("chest", (.20, 0, 1), 0),
+    ("neck", (.20, .10, 1), 0), ("head", (-.10, .06, 1), 20),
+    ("upper_arm.R", (-.62, -.30, -.70), 0), ("forearm.R", (-.02, .25, 1), 75), ("hand.R", (.10, .25, 1), 0),
+    ("upper_arm.L", (.22, .45, -.75), 0), ("forearm.L", (.26, .10, 1), 45), ("hand.L", (.05, .15, 1), 0),
+    ("thigh.L", (-.16, .32, -1), 0), ("shin.L", (.24, -.14, -1), 0), ("foot.L", (-.80, .70, -.452), 0),
+    ("thigh.R", (-.06, .25, -1), 0), ("shin.R", (.12, -.80, -1), 0), ("foot.R", (-.12, .80, -.75), 0),
+    ("braid_01.L", (.80, -.60, -.50), 0), ("braid_02.L", (.95, -.55, -.45), 0),
+    ("braid_03.L", (.80, -.20, -.60), 0), ("braid_04.L", (.95, 0, -.25), 0),
+    ("braid_05.L", (.95, .10, -.25), 0), ("braid_06.L", (.90, .10, -.35), 0),
+    ("braid_07.L", (.25, .10, -1), -40),
+    ("braid_01.R", (-.25, -.90, -.90), 0), ("braid_02.R", (-.15, -.70, -1), 0),
+    ("braid_03.R", (-.85, -.45, -.90), 0), ("braid_04.R", (-1, -.25, -.45), 0),
+    ("braid_05.R", (-1, -.12, -.10), 0), ("braid_06.R", (-.95, 0, .15), 0),
+    ("braid_07.R", (-.55, 0, .80), 0),
 ]
 
 
@@ -492,10 +524,10 @@ def main():
     mat = bpy.data.materials.get("M_Arcilla") or bpy.data.materials.new("M_Arcilla")
     mat.diffuse_color = (.75, .75, .75, 1)
     rig = crear_rig(col)
-    piezas = [cabeza(), pelo(), cuernos(), orejas(), trenza(), torso(), lazo(), falda(),
-              brazos(), mangas(), manos(), piernas(), calentadores(), zapatos(), cola()]
+    piezas = [cabeza(), pelo(), cuernos(), orejas(), trenzas(), torso(), lazo(), falda(),
+              brazos(), mangas(), manos(), piernas(), calentadores(), zapatos()]
     objetos = [p.crear(col, rig, mat) for p in piezas]
-    posar(rig)
+    posar(rig, next(o for o in objetos if o.name.startswith("Zapatos")))
     return revisar(objetos)
 
 
